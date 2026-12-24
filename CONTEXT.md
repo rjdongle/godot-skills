@@ -41,7 +41,7 @@ godot-skills/
 │   ├── migration-4.7.md      # Points to the migration skills
 │   ├── contributing.md       # Contributor guide + quality checklist
 │   └── cross-agent-testing.md
-├── skills/                   # 24 skills, see README.md
+├── skills/                   # 25 skills, see README.md
 ├── scripts/
 │   ├── new-godot-project.sh  # POSIX project scaffolding
 │   ├── validate-gdscript.gd  # Compiles all scripts of a Godot project
