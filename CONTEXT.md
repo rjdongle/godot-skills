@@ -51,6 +51,7 @@ godot-skills/
 │   ├── godot-47-migration/
 │   ├── godot-physics/
 │   ├── godot-animation/
+│   ├── godot-inverse-kinematics/
 │   ├── godot-ui/
 │   ├── godot-performance/
 │   └── godot-networking/

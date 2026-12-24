@@ -1,0 +1,16 @@
+# Claude Code extension for godot-inverse-kinematics
+# Safely ignored by other agents per Agent Skills Open Standard
+
+when_to_use:
+  - "Godot inverse kinematics"
+  - "two characters touching in Godot"
+  - "Godot handshake, high-five or hug"
+  - "Godot character reaching or gripping an object"
+  - "TwoBoneIK3D, FABRIK3D or CCDIK3D"
+  - "Skeleton2D IK"
+  - "Godot IK not working"
+
+tool_permissions:
+  - read
+  - write
+  - bash
