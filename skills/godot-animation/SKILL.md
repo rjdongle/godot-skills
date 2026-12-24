@@ -1,6 +1,6 @@
 ---
 name: godot-animation
-description: "Animation systems for Godot 4.x: AnimationPlayer vs AnimationTree, state machines, blend spaces (1D/2D/directional), animation libraries, root motion, collapsible tracks, and tween_await(). Use when building character animations, cutscenes, or visual effects in Godot."
+description: "Animation systems for Godot 4.x: AnimationPlayer vs AnimationTree, state machines, blend spaces (1D/2D/directional), animation libraries, root motion, and tweens with tween_await(). Use when building character animations, cutscenes, or visual effects in Godot."
 license: MIT
 compatibility:
   - godot-4.0
@@ -11,6 +11,7 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
@@ -40,38 +41,37 @@ Use AnimationPlayer for linear sequences, cutscenes, and simple property animati
 func play_attack():
     anim_player.play("attack")
 
-func play_transition(target: String, fade_time: float = 0.2):
+func play_transition(target: StringName, fade_time: float = 0.2):
     anim_player.play(target, fade_time)
 
 # Signal-based animation completion
 func _ready():
     anim_player.animation_finished.connect(_on_animation_finished)
 
-func _on_animation_finished(anim_name: String):
+func _on_animation_finished(anim_name: StringName):
     if anim_name == "attack":
         print("Attack animation complete")
 ```
 
 ### AnimationTree — State Machine Animations
 
-Use AnimationTree for complex character animations with branching states (idle, walk, run, jump).
+Use AnimationTree for complex character animations with branching states (idle, walk, run, jump). Its root node decides the parameter names. With an `AnimationNodeStateMachine` as the root:
 
 ```gdscript
-@onready var anim_tree = $AnimationTree
-@onready var anim_state = anim_tree.get("state_machine")
+@onready var anim_tree: AnimationTree = $AnimationTree
+@onready var playback: AnimationNodeStateMachinePlayback = anim_tree["parameters/playback"]
 
 func _ready():
-    anim_state.travel("Idle")  # Start at Idle state
+    anim_tree.active = true
+    playback.start("Idle")  # start() jumps, travel() follows the transitions
 
-func set_animation(state_name: String):
-    if anim_state.has_state(state_name):
-        anim_state.travel(state_name)
-
-func _physics_process(delta: float):
-    var speed = velocity.length()
-    anim_tree.set("parameters/Move/speed", speed)
-    anim_tree.process(delta)
+func set_animation(state_name: StringName):
+    var machine := anim_tree.tree_root as AnimationNodeStateMachine
+    if machine.has_node(state_name):
+        playback.travel(state_name)
 ```
+
+The tree updates itself every frame. Only when `callback_mode_process` is set to manual do you call `anim_tree.advance(delta)`.
 
 ### When to Use Which
 
@@ -88,140 +88,137 @@ func _physics_process(delta: float):
 ### Building a Character State Machine
 
 ```gdscript
-# In the AnimationTree, create an AnimationNodeStateMachine:
-# States: Idle, Walk, Run, Jump, Fall, Attack
-# Transitions: Idle <-> Walk, Idle <-> Run, Walk -> Run, etc.
+extends CharacterBody3D
 
-@onready var anim_tree = $AnimationTree
-@onready var state_machine = anim_tree.get("state_machine")
+# States: Idle, Move (a BlendSpace1D from walk to run), Jump, Fall
+@onready var anim_tree: AnimationTree = $AnimationTree
+@onready var playback: AnimationNodeStateMachinePlayback = anim_tree["parameters/playback"]
 
-func _physics_process(delta: float):
-    var speed = velocity.length()
-    var new_state = "Idle"
-    
+func _physics_process(_delta: float):
+    move_and_slide()
+
+    var speed := Vector2(velocity.x, velocity.z).length()
+    var new_state := &"Idle"
     if not is_on_floor():
-        new_state = "Fall" if velocity.y < 0 else "Jump"
+        new_state = &"Jump" if velocity.y > 0 else &"Fall"
     elif speed > 0.1:
-        new_state = "Run" if speed > run_threshold else "Walk"
-    
-    # Only transition if the target state exists
-    if state_machine.has_state(new_state):
-        state_machine.travel(new_state)
-    
-    anim_tree.set("parameters/Move/speed", speed)
-    anim_tree.process(delta)
+        new_state = &"Move"
+
+    if playback.get_current_node() != new_state:
+        playback.travel(new_state)
+    anim_tree["parameters/Move/blend_position"] = speed
 ```
 
-### Transition Conditions
+### Transitions
 
-Set transition conditions in the AnimationTree editor:
-- **Blend**: Use blend amounts based on parameters (e.g., speed)
-- **One Shot**: Play once then return (for attacks, interactions)
-- **Transition Rules**: Define when transitions are allowed
+Select a transition line in the AnimationTree editor to set:
+- **Xfade Time**: how long the two states blend
+- **Switch Mode**: immediately, in sync, or at the end of the current animation (attacks, landings)
+- **Advance > Mode**: Auto leaves the state by itself; Enabled only when `travel()` asks for it
+- **Advance > Condition** or **Expression**: when Auto may leave. A condition named `is_landed` is set with `anim_tree["parameters/conditions/is_landed"] = true`. An expression can read variables of the node in `advance_expression_base_node`.
+
+For an attack on top of any movement, put the state machine inside an `AnimationNodeBlendTree` with a OneShot node:
+
+```gdscript
+func attack():
+    $AnimationTree.set("parameters/OneShot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+```
 
 ## Blend Spaces
+
+The only parameter of a blend space is `blend_position`: a `float` in 1D, a `Vector2` in 2D. The path contains the name you gave the node.
 
 ### 1D Blend Space
 
 Use for animations ordered along a single axis (e.g., walk speed).
 
 ```gdscript
-# AnimationTree setup:
-# BlendSpace1D: Walk -> Run -> Sprint
-# Parameter: "speed" (float)
-
-anim_tree.set("parameters/BlendSpace1D/speed", current_speed)
+# BlendSpace1D "Move": walk at 1.5, run at 4, sprint at 7 (the speeds the clips were made for)
+anim_tree.set("parameters/Move/blend_position", current_speed)
 ```
 
 ### 2D Blend Space
 
-Use for directional movement blending.
+Use for strafing and 8-directional movement. Place the clips where their movement points: forward at (0, 1), right at (1, 0), diagonals between them.
 
 ```gdscript
-# AnimationTree setup:
-# BlendSpace2D: X = speed, Y = direction blend
-# Parameters: "speed" and "direction"
+extends CharacterBody3D
 
-anim_tree.set("parameters/BlendSpace2D/speed", velocity.length())
-anim_tree.set("parameters/BlendSpace2D/direction", velocity.angle())
+@export var max_speed := 5.0
+@onready var anim_tree: AnimationTree = $AnimationTree
+
+func _process(_delta: float):
+    # Movement as the character sees it: x is right, y is forward
+    var local_velocity := global_basis.inverse() * velocity
+    var direction := Vector2(local_velocity.x, -local_velocity.z) / max_speed
+    anim_tree["parameters/Strafe/blend_position"] = direction
 ```
 
-### Directional Blend Space (Godot 4.x)
+For directional sprites that must not mix, set the blend mode of the space to **Discrete**.
 
-Use a directional blend for 8-directional character animations.
+Since 4.7, blend spaces have `sync_mode` instead of the boolean `sync`. If walk and run drift out of step after an upgrade, set it again on each blend space.
 
-```gdscript
-# Set up AnimationNodeBlendDBone2D for directional blending
-@onready var anim_tree = $AnimationTree
-
-func _physics_process(delta: float):
-    var dir = velocity.normalized()
-    anim_tree.set("parameters/Directional/speed", velocity.length())
-    anim_tree.set("parameters/Directional/direction", dir)
-    anim_tree.process(delta)
-```
-## Animation Libraries and Blending Tracks
+## Animation Libraries and Crossfading
 
 ### Animation Libraries
 
-Group related animations into libraries for organization.
+Group related animations into libraries, for example one per weapon. Animations of a named library are played as `library/animation`; those of the unnamed default library by name alone.
 
 ```gdscript
-# Access library animations by name
-@onready var anim_player = $AnimationPlayer
+@onready var anim_player: AnimationPlayer = $AnimationPlayer
 
-func play_animation(anim_name: String):
-    # Animations are organized by library in the editor
-    anim_player.play(anim_name)
+func equip(library: AnimationLibrary):
+    if anim_player.has_animation_library("weapon"):
+        anim_player.remove_animation_library("weapon")
+    anim_player.add_animation_library("weapon", library)
+    anim_player.play("weapon/idle")
 
-# List available animations
-func get_available_animations() -> Array:
+func get_available_animations() -> PackedStringArray:
     return anim_player.get_animation_list()
 ```
 
-### Blending Tracks
+### Crossfading
 
-Blend between multiple animation tracks for smooth transitions.
+An AnimationPlayer plays one animation at a time and fades from the previous one:
 
 ```gdscript
-# Set blend amount in AnimationTree
-anim_tree.set("parameters/Idle/blend_amount", 1.0)
+@onready var anim_player: AnimationPlayer = $AnimationPlayer
 
-# Blend between two animations
-anim_player.play("idle", -1.0, 1.0)  # loop, 1s fade-in
-anim_player.play("walk", -1.0, 0.5)  # loop, 0.5s fade-in
+func _ready():
+    anim_player.playback_default_blend_time = 0.2      # Every change
+    anim_player.set_blend_time("idle", "attack", 0.05) # This pair only
 
-# Crossfade by playing both simultaneously
-# The AnimationTree blend space handles the mixing
+func walk():
+    # play(name, custom_blend, custom_speed): fade in over 0.5 s at normal speed
+    anim_player.play("walk", 0.5, 1.0)
 ```
+
+Looping is a property of the animation (`loop_mode`), not an argument of `play()`. To mix animations permanently, use an AnimationTree.
+
 ## Root Motion for Character Movement
 
 ### Using Root Motion in AnimationTree
 
-Root motion applies bone animation directly to the character transform.
+Set `root_motion_track` of the AnimationTree to the root bone. The bone then stays in place, and the tree tells you how far it would have moved in this frame.
 
 ```gdscript
 class_name RootMotionCharacter extends CharacterBody3D
 
-@onready var anim_tree = $AnimationTree
-@onready var anim_state = anim_tree.get("state_machine")
+@export var gravity: float = 9.8
+@onready var anim_tree: AnimationTree = $AnimationTree
 
-@export var root_motion_enabled: bool = true
+func _ready():
+    # Update the animation in step with the movement
+    anim_tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
 
 func _physics_process(delta: float):
-    # Calculate root motion displacement
-    var prev_transform = global_transform
-    
-    # Process animation tree (applies root motion)
-    anim_tree.process(delta)
-    
-    if root_motion_enabled:
-        var root_delta = global_transform.xform_inv(prev_transform)
-        velocity = Vector3(root_delta.origin.x / delta, 0, root_delta.origin.z / delta)
-    else:
-        # Use scripted movement instead
-        velocity = transform.basis.z * speed
-    
+    quaternion = quaternion * anim_tree.get_root_motion_rotation()
+    var turn := anim_tree.get_root_motion_rotation_accumulator().inverse() * quaternion
+    var motion := turn * anim_tree.get_root_motion_position() / delta
+
+    velocity.x = motion.x
+    velocity.z = motion.z
+    velocity.y -= gravity * delta
     move_and_slide()
 ```
 
@@ -234,43 +231,45 @@ func _physics_process(delta: float):
 - Multiplayer games (server authority conflicts)
 - Characters that need precise position control
 - Games with custom physics responses
-## Godot 4.7 Animation Features
+## Tweens
 
-### Collapsible Animation Tracks
+### Sequential Animations
 
-Godot 4.7 introduces collapsible animation tracks for better organization in the AnimationPlayer editor.
-
-```gdscript
-# No code change needed — this is an editor feature
-# In the AnimationPlayer inspector, click track headers to collapse/expand
-# Group related properties under collapsible sections
-```
-
-### tween_await() for Sequential Animations
-
-Use await with tweens for clean sequential animation chains.
+The steps of one tween already run one after another; `await tween.finished` waits for the whole chain.
 
 ```gdscript
 func play_combo_animation():
-    # Chain animations without nested callbacks
-    await create_tween().tween_property($Sprite, "offset:x", 10.0, 0.1).finished
-    await create_tween().tween_property($Sprite, "offset:x", 0.0, 0.1).finished
+    var tween := create_tween()
+    tween.tween_property($Sprite2D, "offset:x", 10.0, 0.1)
+    tween.tween_property($Sprite2D, "offset:x", 0.0, 0.1)
+    tween.parallel().tween_property($Sprite2D, "modulate:a", 0.5, 0.1)  # Together with the step before
+    await tween.finished
     print("Combo animation complete")
-
-# Or with AnimationPlayer
-func play_with_wait():
-    var tween = create_tween()
-    anim_player.play("attack")
-    await tween.tween_interval(0.5)
-    anim_player.play("recovery")
 ```
+
+### Waiting for a Signal: tween_await() (Godot 4.7+)
+
+`Tween.tween_await(signal)` is a step that waits until a signal is emitted. It does not wait for the tween itself.
+
+```gdscript
+@onready var anim_player: AnimationPlayer = $AnimationPlayer
+
+func play_attack_then_recover():
+    var tween := create_tween()
+    tween.tween_callback(anim_player.play.bind("attack"))
+    tween.tween_await(anim_player.animation_finished).set_timeout(2.0)
+    tween.tween_callback(anim_player.play.bind("recovery"))
+```
+
+Set a timeout when the signal might never come, or the tween waits forever.
+
 ## Animation Performance Tips
 
 - Use **AnimationTree** with state machines instead of multiple AnimationPlayers
 - Keep animation libraries small and focused
-- Use **AnimationNodeSync** to synchronize multiple character animations
-- Preload animation resources with preload() for always-needed scenes
-- Avoid animating properties that can be set directly (e.g., position vs tween)
+- Set `sync_mode` on blend spaces so that footsteps of walk and run stay aligned
+- Off-screen characters: a `VisibleOnScreenEnabler3D` can stop their AnimationPlayer or AnimationTree
+- Use a tween for simple moves whose end value is only known at runtime
 - Use `animation_finished` signal instead of polling for completion
 
 ## Quick Reference: Animation Methods
@@ -279,9 +278,10 @@ func play_with_wait():
 |--------|----------|
 | `anim_player.play(name)` | Start an animation |
 | `anim_player.play(name, fade_time)` | Crossfade to animation |
-| `anim_tree.process(delta)` | Update state machine |
-| `anim_tree.set("params/...", value)` | Set blend parameters |
-| `state_machine.travel(name)` | Switch to a state |
+| `anim_tree.set("parameters/...", value)` | Set blend parameters |
+| `anim_tree.get("parameters/playback").travel(name)` | Switch to a state |
+| `anim_tree.advance(delta)` | Update by hand, in manual mode only |
+| `anim_tree.get_root_motion_position()` | Movement of the root bone this frame |
 | `create_tween()` | Create animation tweens |
 | `await tween.finished` | Wait for tween completion |
 
@@ -298,6 +298,7 @@ When the MCP bridge is running (Phase 2), these tools enhance animation debuggin
 
 ## References
 
-- [AnimationPlayer Documentation](references/animationplayer-guide.md)
-- [AnimationTree State Machine Patterns](references/animationtree-states.md)
-- [Blend Space Design Guide](references/blend-spaces.md)
+- [Introduction to the animation features](https://docs.godotengine.org/en/stable/tutorials/animation/introduction.html)
+- [Using AnimationTree](https://docs.godotengine.org/en/stable/tutorials/animation/animation_tree.html)
+- [Animation track types](https://docs.godotengine.org/en/stable/tutorials/animation/animation_track_types.html)
+- [Tween](https://docs.godotengine.org/en/stable/classes/class_tween.html)

@@ -11,6 +11,7 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
@@ -34,9 +35,8 @@ Best practices and patterns for writing clean, maintainable GDScript code.
 # Good: Small, focused scenes composed together
 # Player.tscn contains:
 # - CharacterBody2D (root)
-#   - Sprite2D (visual)
 #   - CollisionShape2D (physics)
-#   - AnimatedSprite2D (animation)
+#   - AnimatedSprite2D (visual)
 #   - HealthComponent (Node — logic)
 #   - InventoryComponent (Node — logic)
 
@@ -48,14 +48,14 @@ Best practices and patterns for writing clean, maintainable GDScript code.
 
 ```gdscript
 # preload() — Compile-time, for always-needed resources
-@onready var bullet_scene = preload("res://scenes/entities/bullet.tscn")
+const BULLET_SCENE = preload("res://scenes/entities/bullet.tscn")
 
 # load() — Runtime, for conditional loading
 var dialog_scene = load("res://scenes/ui/dialog.tscn")
 
 # instantiate() — Create instance from scene
 func spawn_bullet():
-    var bullet = bullet_scene.instantiate()
+    var bullet = BULLET_SCENE.instantiate()
     add_child(bullet)
 ```
 
@@ -73,7 +73,7 @@ signal item_collected(item_data: Resource)
 ### Connecting Signals
 
 ```gdscript
-# Auto-connect in editor (rename method to on_NodeName_signal)
+# The editor names handlers _on_<node_name>_<signal>
 func _on_health_changed(new_health: int, _max_health: int):
     update_health_bar(new_health)
 
@@ -81,8 +81,9 @@ func _on_health_changed(new_health: int, _max_health: int):
 func _ready():
     enemy.health_depleted.connect(_on_enemy_defeated)
 
-# Callable syntax (Godot 4.x)
-button.pressed.connect(func: do_something())
+# Extra arguments, one-time connections and lambdas
+enemy.health_depleted.connect(add_score.bind(100), CONNECT_ONE_SHOT)
+button.pressed.connect(func(): do_something())
 ```
 
 ## Scene Loading Patterns
@@ -106,11 +107,13 @@ func load_level(level_name: String):
 
 ```gdscript
 # Use Resource for game data
-@export_file("*.tres") var player_data: String
-var data: PlayerData = load(player_data) as PlayerData
+@export var data: PlayerData
 
-# Scene packs for level data
-var level_pack = preload("res://resources/data/level_pack.tscn")
+# A resource is shared by everything that loads it. Copy it before changing it at runtime
+var _my_data: PlayerData
+
+func _ready():
+    _my_data = data.duplicate_deep()  # 4.5+, also copies the resources inside
 ```
 
 ## Common Patterns
@@ -118,8 +121,9 @@ var level_pack = preload("res://resources/data/level_pack.tscn")
 ### Singleton (Autoload) Pattern
 
 ```gdscript
-# Add to Project Settings > Autoload as "GameData"
-class_name GameData extends Node
+# Add to Project Settings > Globals > Autoload as "GameData"
+# No class_name GameData here: it would clash with the autoload of the same name
+extends Node
 
 var player_score: int = 0
 var high_score: int = 0
@@ -133,35 +137,50 @@ func add_score(points: int):
 ### Event Bus Pattern
 
 ```gdscript
-# Add to Project Settings > Autoload as "EventBus"
-class_name EventBus extends Node
+# event_bus.gd, added to Project Settings > Globals > Autoload as "EventBus"
+extends Node
 
 signal game_started()
 signal level_completed(level_id: int)
 signal player_died()
 signal game_paused(paused: bool)
+```
 
+```gdscript
 # Usage in any script
 func _ready():
-    EventBus.level_completed.connect(on_level_completed)
+    EventBus.level_completed.connect(_on_level_completed)
+
+func _on_level_completed(level_id: int):
+    print("Level done: ", level_id)
+
+func finish_level():
+    EventBus.level_completed.emit(3)
 ```
 
 ### Node Path Best Practices
 
 ```gdscript
-# Good: Use @onready for scene tree paths
-@onready var health_bar = $UI/HealthBar as ProgressBar
-@onready var sprite = $Sprite2D as Sprite2D
+# Good: typed, resolved once
+@onready var sprite: Sprite2D = $Sprite2D
 
-# Avoid: Hardcoded paths
-var health_bar = get_node("UI/HealthBar")  # Fragile to hierarchy changes
+# Better for nodes that may move in the tree: unique names
+# (right-click the node > Access as Unique Name)
+@onready var health_bar: ProgressBar = %HealthBar
+
+# Best for nodes outside this scene: assign them in the inspector
+@export var target: Node2D
+
+# Avoid: get_node() in _process(), and paths that climb up such as $"../../World"
 ```
 
-## Godot 4.7 GDScript Notes
+## Version Notes
 
-- **DrawableTexture2D** — Create dynamic textures at runtime for procedural rendering
-- **tween_await()** — Use await with tweens for sequential animations
-- **Typed signals** are now the standard — prefer typed over untyped
+- **4.4**: typed dictionaries: `var scores: Dictionary[String, int] = {}`
+- **4.5**: `@abstract` classes and methods, variadic functions (`func log_all(...args: Array)`)
+- **4.7**: an override of a method with a typed return needs an explicit `return`; changing one element of a packed array property no longer calls its setter
+- **4.7**: `Tween.tween_await(signal)` adds a step that waits for a signal. To wait for the tween itself, use `await tween.finished`
+- **4.8**: a script can no longer inherit from its own inner class
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
@@ -169,7 +188,7 @@ When the MCP bridge is running (Phase 2), these tools can inspect and modify you
 
 - **`script_read`** — Read any script file from the project
 - **`script_edit`** — Write updated script contents directly to disk
-- **`script_validate`** — Validate GDScript syntax with `suggestTweenAwait: true` for Godot 4.7 migration
+- **`script_validate`** — Validate GDScript syntax
 - **`scene_tree`** — Inspect the current scene hierarchy
 - **`class_db_info`** — Query available methods/properties on any Godot class
 
@@ -177,6 +196,7 @@ When the MCP bridge is running (Phase 2), these tools can inspect and modify you
 
 ## References
 
-- [GDScript Style Guide](references/gdscript-style.md)
-- [Signal Patterns Deep Dive](references/signals.md)
-- [Resource Management](references/resource-management.md)
+- [GDScript style guide](https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/gdscript_styleguide.html)
+- [Static typing](https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/static_typing.html)
+- [Resources](https://docs.godotengine.org/en/stable/tutorials/scripting/resources.html)
+- [Scene organization](https://docs.godotengine.org/en/stable/tutorials/best_practices/scene_organization.html)

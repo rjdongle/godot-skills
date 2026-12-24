@@ -1,6 +1,6 @@
 ---
 name: godot-i18n
-description: "Localization patterns for Godot 4.x: TranslationServer, CSV/PO/JSON translation formats, runtime language switching, RTL text support, font fallback chains, and pluralization. Use when implementing internationalization in Godot games."
+description: "Localization patterns for Godot 4.x: TranslationServer, CSV and PO (gettext) translation formats, runtime language switching, RTL text support, font fallback chains, and pluralization. Use when implementing internationalization in Godot games."
 license: MIT
 compatibility:
   - godot-4.0
@@ -11,6 +11,7 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
@@ -29,38 +30,45 @@ Patterns for internationalizing Godot games.
 
 ## TranslationServer Basics
 
-Godot's built-in translation system uses `.translation` files (CSV-based):
+Godot translates from CSV or gettext `.po` files:
 
 ```gdscript
-# Mark strings for translation with _() shorthand
 func _ready():
-    $Label.text = tr("Hello, Player!")
-    $Button.text = tr("Start Game")
+    # Controls translate their text by themselves, and again when the language changes
+    $Label.text = "GREETING"
+    # tr() is needed when the text is put together in code
+    $ScoreLabel.text = tr("SCORE").format([1200])
 
 # tr() calls TranslationServer.translate() internally
-# Strings are looked up in loaded .translation resources
+# Without a translation, the key itself is returned
+# auto_translate_mode turns automatic translation off, for example for player names
 ```
 
 ### Creating Translation Files
 
-Use the editor: **Project → Tools → Translation** to create `.csv` files, then export as `.translation`.
-
-Or create CSV manually:
+A CSV file has one column per language. Save it as UTF-8 without a byte order mark:
 
 ```csv
+keys,en,es
+GREETING,"Hello, Player!","¡Hola, Jugador!"
+START_GAME,Start Game,Comenzar Juego
+SCORE,Score: {0},Puntuación: {0}
+```
+
+Godot imports it into one `.translation` file per language, for example `texts.es.translation`.
+
+For larger projects and professional translators, use gettext. **Project Settings > Localization > Template Generation** collects the strings from scenes and scripts into a `.pot` template, and each translated `.po` file is used directly:
+
+```
 msgid "Hello, Player!"
 msgstr "¡Hola, Jugador!"
-
-msgid "Start Game"
-msgstr "Comenzar Juego"
-
-msgid "Score: {0}"
-msgstr "Puntuación: {0}"
 ```
 
 ### Registering Translations
 
-In **Project Settings → Locale → Configured Locales**, add supported languages (e.g., `es`, `fr`, `ja`).
+Add the `.translation` or `.po` files in **Project Settings > Localization > Translations**. Files that are not listed there are not used. Images and sounds that differ per language go under **Remaps**.
+
+The game starts in the language of the system, or in **Internationalization > Locale > Fallback** if that one is missing. Set **Locale > Test** to try another language.
 
 ## Runtime Language Switching
 
@@ -79,12 +87,6 @@ func set_language(locale: String) -> void:
     TranslationServer.set_locale(locale)
     current_locale = locale
     language_changed.emit(locale)
-    _notify_ui_update()
-
-func _notify_ui_update() -> void:
-    # Re-tr() all UI labels that need updating
-    # Connect to language_changed signal in UI nodes
-    pass
 
 # Save/restore preference
 func _ready() -> void:
@@ -93,133 +95,129 @@ func _ready() -> void:
         var locale = saved.get_value("general", "language", "en")
         set_language(locale)
 
-func _save_preference() -> void:
+func save_preference() -> void:
     var config = ConfigFile.new()
     config.load("user://settings.cfg")
     config.set_value("general", "language", current_locale)
     config.save("user://settings.cfg")
 ```
 
+Text that code put together must be built again when the language changes. Every node is told:
+
+```gdscript
+var score := 0
+
+func _notification(what: int) -> void:
+    if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
+        $ScoreLabel.text = tr("SCORE").format([score])
+```
+
 ### Language Selector UI
 
 ```gdscript
-# LanguageSelector.gd — attached to OptionButton
+# language_selector.gd — attached to an OptionButton
+# LanguageManager is an autoload here. Then its script must not have a class_name of the same name
 extends OptionButton
 
 func _ready():
+    auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
     for locale in LanguageManager.available_locales:
-        var display_name = TranslationServer.get_locale_name(locale)
-        add_item(display_name, locale)
-    selected = LanguageManager.available_locales.find(LanguageManager.current_locale)
-    item_selected.connect(LanguageManager.set_language)
+        add_item(TranslationServer.get_locale_name(locale))
+    select(LanguageManager.available_locales.find(LanguageManager.current_locale))
+    item_selected.connect(_on_item_selected)
+
+func _on_item_selected(index: int):
+    LanguageManager.set_language(LanguageManager.available_locales[index])
 ```
+
+`get_locale_name()` gives English names. Write "Español" and "日本語" yourself, so that players recognize their own language.
 
 ## Pluralization
 
-Godot supports plural forms via `trn()`:
+`tr_n()` picks the plural form that the language needs, including languages with three or more:
 
 ```gdscript
-# trn(singular, plural, count)
+# tr_n(singular, plural, count)
 func show_item_count(count: int):
-    $Label.text = trn("You have {0} item.", "You have {0} items.", count) % count
+    $Label.text = tr_n("You have %d item.", "You have %d items.", count) % count
+```
 
-# For complex plurals (Slavic languages with 3+ forms), use custom logic
-func get_plural_string(msgid_singular: String, msgid_plural: String, n: int) -> String:
-    # Godot handles plural forms via .po format plural rules
-    return trn(msgid_singular, msgid_plural, n)
+The rules come from the `.po` file:
+
+```
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "You have %d item."
+msgid_plural "You have %d items."
+msgstr[0] "Tienes %d objeto."
+msgstr[1] "Tienes %d objetos."
 ```
 
 ## RTL Text Support
 
-For Arabic, Hebrew, and other right-to-left languages:
+For Arabic, Hebrew, and other right-to-left languages, the text direction is found automatically, and containers and anchors are mirrored when the language is right-to-left. This needs nothing but controls that do not fight it.
 
 ```gdscript
-# In Label or RichTextLabel:
-$Label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-$Label.text_direction = TextServer.DIRECTION_RTL
-$Label.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+# Only to override what is detected
+$Label.text_direction = Control.TEXT_DIRECTION_RTL
+$Label.horizontal_alignment = HORIZONTAL_ALIGNMENT_FILL
 
-# For mixed LTR/RTL content, use RichTextLabel with bbcode
-$RichTextLabel.text = "[rtl]مرحبا[/rtl] [ltr]Hello[/ltr]"
+# Things that must never flip, such as a media player bar
+$PlayerBar.layout_direction = Control.LAYOUT_DIRECTION_LTR
+
+# Mixed content in a RichTextLabel with BBCode enabled
+$RichTextLabel.text = "[p direction=rtl]مرحبا Godot[/p][p direction=ltr]Hello[/p]"
 ```
 
-### RTL-Aware UI Layout
+What you place yourself, you mirror yourself:
 
 ```gdscript
-# Container layouts flip automatically with RTL
-# Use Control.layout_mode for proper RTL support:
-$PanelContainer.set_anchors_preset(Control.PRESET_FULL_RECT)
-
-# For manual positioning, mirror anchors:
-func mirror_for_rtl(control: Control) -> void:
-    if TranslationServer.get_locale() in ["ar", "he", "fa"]:
-        var left = control.anchor_left
-        control.anchor_left = control.anchor_right
-        control.anchor_right = left
+func place_arrow(arrow: TextureRect) -> void:
+    arrow.flip_h = is_layout_rtl()
 ```
 
 ## Font Fallback Chains
 
-Handle characters not available in the primary font:
+Handle characters not available in the primary font. In the editor: select the font file, **Import > Fallbacks**, add the other fonts and reimport. Then every control that uses the font has them.
+
+In code:
 
 ```gdscript
-# Theme approach (recommended):
-# 1. Create Theme resource
-# 2. Set "FontFile" for Label/LineEdit
-# 3. Add fallback fonts via DynamicFont
-
-# Code approach:
-var dynamic_font = DynamicFont.new()
-dynamic_font.font_path = "res://fonts/primary.ttf"
-dynamic_font.fallback_fonts.append(DynamicFontLoading.new())
-$Label.add_theme_font_override("font", dynamic_font)
-
-# For CJK + Latin support, chain fonts:
-# Primary: Noto Sans (Latin) → Fallback: Noto Sans CJK
+func use_font_with_fallback(label: Label, latin: Font, cjk: Font) -> void:
+    var font := FontVariation.new()
+    font.base_font = latin
+    font.fallbacks = [cjk]
+    label.add_theme_font_override("font", font)
 ```
+
+`FontFile.allow_system_fallback` (on by default) also searches the fonts of the player's system. It is not available on the web, so ship the fonts you need there.
 
 ## Translation Best Practices
 
-### Use Context Keys
+### Use Contexts
 
 ```gdscript
-# When the same word has different meanings:
-tr("Attack [weapon]")   # As a verb
-tr("Attack [noun]")     # As a noun/stat name
-
-# In .po files, msgctxt provides context
-# msgctxt "weapon" / msgid "Attack" / msgstr "Atacar"
-# msgctxt "noun" / msgid "Attack" / msgstr "Ataque"
+# The second argument tells apart words that look the same in English
+tr("Attack", "verb on a button")
+tr("Attack", "name of a stat")
+# In .po files this is msgctxt
 ```
 
 ### Avoid String Concatenation for Translatable Text
 
 ```gdscript
 # Bad — translators can't reorder
-tr("You found ") + item_name + tr(" in the cave!")
+var bad = tr("You found ") + item_name + tr(" in the cave!")
 
 # Good — translators control word order
-tr("You found {0} in the cave!") % item_name
-
-# Better — named placeholders for clarity
-tr("You found {item} in {location}!") % {"item": item_name, "location": location_name}
+var good = tr("You found {item} in {location}!").format({"item": item_name, "location": location_name})
 ```
 
-### Externalize All UI Strings
+`{name}` placeholders need `format()`. The `%` operator only understands `%s` and `%d`.
 
-```gdscript
-# Hardcoded strings make translation impossible
-$Label.text = "Score: 100"  # BAD
+### Leave Room
 
-# Use tr() for everything visible to players
-$Label.text = tr("Score: {0}") % score  # GOOD
-```
-
-## Godot 4.7 i18n Notes
-
-- **TextServer** API improved for complex script handling
-- **RichTextLabel** supports better RTL paragraph alignment
-- Translation import pipeline handles `.po` files natively (no conversion needed)
+German and Russian texts are often a third longer. Use containers and `autowrap_mode` instead of fixed sizes, and try **Project Settings > Internationalization > Pseudolocalization**: it makes every translated text longer and accented, so missing `tr()` calls and cut-off labels stand out.
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
@@ -232,6 +230,7 @@ When the MCP bridge is running (Phase 2), these tools can inspect and modify you
 
 ## References
 
-- [TranslationServer Deep Dive](references/translation-server.md)
-- [RTL Layout Patterns](references/rtl-layout.md)
-- [Font Fallback Strategies](references/font-fallbacks.md)
+- [Internationalizing games](https://docs.godotengine.org/en/stable/tutorials/i18n/internationalizing_games.html)
+- [Localization using spreadsheets](https://docs.godotengine.org/en/stable/tutorials/i18n/localization_using_spreadsheets.html)
+- [Localization using gettext](https://docs.godotengine.org/en/stable/tutorials/i18n/localization_using_gettext.html)
+- [Using fonts](https://docs.godotengine.org/en/stable/tutorials/ui/gui_using_fonts.html)

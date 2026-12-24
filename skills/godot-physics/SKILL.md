@@ -11,6 +11,7 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
@@ -34,7 +35,7 @@ Godot 4.x uses bit-based collision layer/mask system for efficient spatial queri
 
 ### Configuring Collision Layers
 
-Set layers in the editor via Inspector > CollisionShape3D > Collision Layer (bits 1-32).
+Set layers on the body or area itself (`CollisionObject3D`, not its `CollisionShape3D`): Inspector > Collision > Layer and Mask, layers 1 to 32. Name them in Project Settings > Layer Names.
 
 ```gdscript
 # Recommended layer layout
@@ -51,60 +52,67 @@ collision_mask = LAYER_ENVIRONMENT | LAYER_PICKUPS
 
 ### Layer Design Best Practices
 
-| Layer | Bit | Use Case |
+| Layer | Value | Use Case |
 |-------|-----|----------|
 | 1 | `0x1` | Player characters |
 | 2 | `0x2` | Enemies and NPCs |
-| 4 | `0x4` | Projectiles and weapons |
-| 8 | `0x8` | Environment / terrain |
-| 16 | `0x10` | Pickups and collectibles |
-| 32 | `0x20` | Triggers (Area-only) |
+| 3 | `0x4` | Projectiles and weapons |
+| 4 | `0x8` | Environment / terrain |
+| 5 | `0x10` | Pickups and collectibles |
+| 6 | `0x20` | Triggers (Area-only) |
+
+`collision_layer` is what a body is, `collision_mask` is what it looks for. `set_collision_layer_value(3, true)` takes the layer number, so it avoids mixing up number 3 and value 4.
 
 ### Typed Collision Queries
 
 ```gdscript
-var ray_query := PhysicsRayQueryParameters3D.new()
-ray_query.from = camera.global_position
-ray_query.to = global_position + forward * range
-ray_query.collision_mask = LAYER_ENVIRONMENT
-ray_query.exclude = [self]
+@export var ray_length := 100.0
 
-var result = get_world_3d().direct_space.intersect_ray(ray_query)
-if result:
-    var collider = result.get("collider")
-    print("Hit: ", collider.get_name())
+# The physics space may only be queried in _physics_process()
+func _physics_process(_delta: float) -> void:
+    var from := global_position
+    var to := from - global_basis.z * ray_length  # -Z is forward in Godot
+    var query := PhysicsRayQueryParameters3D.create(from, to, LAYER_ENVIRONMENT, [get_rid()])
+    var hit := get_world_3d().direct_space_state.intersect_ray(query)
+    if hit:
+        print("Hit: ", hit.collider.name, " at ", hit.position)
 ```
+
+`exclude` takes RIDs, not nodes. For a ray that is always there, a `RayCast3D` node is simpler.
 
 ## Rigid Body Dynamics
 
 ### Basic Rigid Body Setup
 
+A `RigidBody3D` is moved by the engine. Push it with forces and impulses; do not write its position or velocity every frame.
+
 ```gdscript
-class_name PlayerRigidBody extends CharacterBody3D
+class_name PushableBall extends RigidBody3D
 
-@export var gravity_scale: float = 1.0
-@export var jump_force: float = 8.0
-@export var move_speed: float = 5.0
+@export var move_force: float = 20.0
+@export var jump_impulse: float = 5.0
 
-var velocity := Vector3.ZERO
-
-func _physics_process(delta: float) -> void:
-    velocity.y -= 9.8 * gravity_scale * delta
+func _physics_process(_delta: float) -> void:
     var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-    velocity.x = input_dir.x * move_speed
-    velocity.z = input_dir.y * move_speed
-    move_and_slide()
-    if is_on_floor() and Input.is_action_just_pressed("jump"):
-        velocity.y = jump_force
+    apply_central_force(Vector3(input_dir.x, 0, input_dir.y) * move_force)
+    if Input.is_action_just_pressed("jump"):
+        apply_central_impulse(Vector3.UP * jump_impulse)
 ```
+
+To set position or velocity directly, override `_integrate_forces(state)` and change `state`. For a character that must obey input exactly, use `CharacterBody3D` (below).
 
 ### Physics Material
 
+The material belongs to the body, not to its shape:
+
 ```gdscript
-var bouncy_material := PhysicsMaterial.new()
-bouncy_material.bounce = 0.8
-bouncy_material.friction = 0.2
-collision_shape.shape.material = bouncy_material
+@export var ball: RigidBody3D
+
+func make_bouncy() -> void:
+    var bouncy_material := PhysicsMaterial.new()
+    bouncy_material.bounce = 0.8
+    bouncy_material.friction = 0.2
+    ball.physics_material_override = bouncy_material
 ```
 
 ### Rigid Body with Forces
@@ -116,10 +124,15 @@ class_name Projectile extends RigidBody3D
 @export var damage: int = 10
 
 func _ready() -> void:
-    linear_velocity = transform.basis.z * 20.0
+    linear_velocity = -global_basis.z * 20.0
+    # Rigid bodies only report contacts when asked to
+    contact_monitor = true
+    max_contacts_reported = 1
+    continuous_cd = true  # Fast bodies would otherwise pass through thin walls
+    body_entered.connect(_on_body_entered)
     get_tree().create_timer(lifetime).timeout.connect(queue_free)
 
-func _on_body_entered(body: Node3D) -> void:
+func _on_body_entered(body: Node) -> void:
     if body is Enemy:
         body.take_damage(damage)
         queue_free()
@@ -133,7 +146,6 @@ func _on_body_entered(body: Node3D) -> void:
 class_name ThirdPersonController extends CharacterBody3D
 
 @export var walk_speed: float = 4.0
-@export var run_speed: float = 8.0
 @export var jump_velocity: float = 4.5
 @export var gravity_amount: float = 9.8
 @export var sprint_factor: float = 2.0
@@ -153,7 +165,7 @@ func _physics_process(delta: float) -> void:
     _is_sprinting = Input.is_action_pressed("sprint")
     var direction := (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
     if direction:
-        var spd = run_speed * sprint_factor if _is_sprinting else walk_speed
+        var spd = walk_speed * sprint_factor if _is_sprinting else walk_speed
         velocity.x = direction.x * spd
         velocity.z = direction.z * spd
     else:
@@ -211,11 +223,12 @@ func _on_body_entered(body: Node3D) -> void:
         queue_free()
 
 func _spawn_items() -> void:
-    var count = randi() % (max_items - min_items + 1) + min_items
+    var count = randi_range(min_items, max_items)
     for i in range(count):
         var item = pickup_scene.instantiate()
-        item.position = global_position + Vector3(randf() * 2 - 1, 0.5, randf() * 2 - 1)
-        get_tree().root.add_child(item)
+        # Deferred: the physics space is locked while body_entered runs
+        get_parent().add_child.call_deferred(item)
+        item.set_deferred("global_position", global_position + Vector3(randf_range(-1, 1), 0.5, randf_range(-1, 1)))
 ```
 
 ### Enemy Detection Sensor
@@ -246,15 +259,23 @@ func _on_body_exited(body: Node3D) -> void:
         player_lost.emit(body)
 ```
 
-## Physics Interpolation (Godot 4.x Feature)
+## Physics Interpolation
 
-Godot 4.x supports physics interpolation for smooth rendering between physics ticks.
+Without interpolation, bodies visibly stutter whenever the frame rate is not a multiple of the physics rate. Godot can smooth transforms between physics ticks, in 2D since 4.3 and in 3D since 4.4.
 
-### Enabling Physics Interpolation
+Turn on **Project Settings > Physics > Common > Physics Interpolation** (`physics/common/physics_interpolation`). Then:
 
-Enable in Project Settings > Rendering > Other > Physics Interpolation set to "Interpolate". The engine automatically interpolates transforms between physics ticks when rendering. No extra code needed for standard nodes.
+- Move objects in `_physics_process()`, never in `_process()`.
+- After a teleport, call `reset_physics_interpolation()`, or the object streaks across the screen.
+- Turn it off for one branch, such as a mouse-driven camera, with `physics_interpolation_mode = PHYSICS_INTERPOLATION_MODE_OFF`.
 
-For custom rendering, use the built-in interpolation factor available through the rendering pipeline.
+```gdscript
+func teleport(target: Vector3) -> void:
+    global_position = target
+    reset_physics_interpolation()
+```
+
+For your own smoothing in `_process()`, `Engine.get_physics_interpolation_fraction()` says how far the frame is between two ticks.
 
 ## Performance: Bulk Physics Queries
 
@@ -268,9 +289,9 @@ func get_all_collisions_in_area(origin: Vector3, radius: float, mask: int) -> Ar
     query.shape = sphere
     query.transform = Transform3D.IDENTITY.translated(origin)
     query.collision_mask = mask
-    query.exclude = [self]
-    var space = get_world_3d().direct_space
-    return space.intersect_shape(query)
+    query.exclude = [get_rid()]
+    var space = get_world_3d().direct_space_state
+    return space.intersect_shape(query)  # At most 32 results; pass max_results for more
 
 func aoe_attack(center: Vector3, radius: float, damage: int) -> void:
     var hits := get_all_collisions_in_area(center, radius, LAYER_ENEMIES | LAYER_PROJECTILES)
@@ -283,24 +304,28 @@ func aoe_attack(center: Vector3, radius: float, damage: int) -> void:
 ### Collision Layer Optimization
 
 - Only check layers you need — avoid `collision_mask = 0xFFFFFFFF`
-- Use `NavigationServer3D` for pathfinding queries
+- Use the navigation system for pathfinding instead of probing with rays
 - Use small-radius `Area3D` nodes for proximity checks
 - Avoid querying the entire world every frame
 
-## Godot 4.7 Physics Notes
+## Version Notes
 
-- Physics interpolation is more robust with improved accuracy
-- Use `AreaLight3D` for dynamic light casting on visible surfaces
-- Test physics performance with Perfetto tracing on mobile targets
+- **4.6**: Jolt Physics is the default 3D engine for new projects. Projects upgraded from earlier versions keep theirs. See Project Settings > Physics > 3D > Physics Engine.
+- **4.7, with Jolt**: `SoftBody3D` weighs 1 kg in total by default, its stiffness behaves differently, and `Area3D` now reports it. Check soft bodies after upgrading.
+- **4.7, with Jolt**: the sign of `WorldBoundaryShape3D.plane.d` is interpreted the other way round than in 4.6.
+- **4.8**: no breaking physics changes from 4.7.
 
 ## Quick Reference: Movement Methods
 
 | Method | Use Case | Returns |
 |--------|----------|---------|
-| `move_and_slide()` | Standard character movement | SlideFlags |
-| `move_and_collide()` | When you need collision info | CollisionData or null |
-| `move_and_snap()` | Platformer with snap-to-floor | SlideFlags |
-| `move_teleport()` | Teleportation (no sliding) | CollisionData or null |
+| `move_and_slide()` | Standard character movement, uses `velocity` | `true` if it collided |
+| `get_slide_collision(i)` | What `move_and_slide()` hit | `KinematicCollision3D` |
+| `move_and_collide(motion)` | Stop at the first hit and decide yourself | `KinematicCollision3D` or `null` |
+| `test_move(from, motion)` | Ask whether a move would collide | `bool` |
+| `floor_snap_length` (property) | Stick to slopes and steps down | |
+
+`move_and_slide()` already applies the time step: never multiply `velocity` by `delta` before it. `move_and_collide()` takes a distance, so there you do.
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
@@ -315,6 +340,7 @@ When the MCP bridge is running (Phase 2), these tools enhance physics debugging:
 
 ## References
 
-- [CharacterBody3D Documentation](references/characterbody3d-guide.md)
-- [Collision Layer Design Patterns](references/collision-layers.md)
-- [Physics Material Reference](references/physics-materials.md)
+- [Physics introduction](https://docs.godotengine.org/en/stable/tutorials/physics/physics_introduction.html)
+- [Using CharacterBody2D/3D](https://docs.godotengine.org/en/stable/tutorials/physics/using_character_body_2d.html)
+- [Physics interpolation](https://docs.godotengine.org/en/stable/tutorials/physics/interpolation/index.html)
+- [Using Jolt Physics](https://docs.godotengine.org/en/stable/tutorials/physics/using_jolt_physics.html)
