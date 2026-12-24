@@ -11,6 +11,7 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
@@ -22,153 +23,174 @@ metadata:
   created: 2026-06-20
 ---
 
-# Godot Code Review
+# Godot Code Review Guide
 
-Systematic review patterns for Godot game development projects.
+Review patterns for Godot projects. Start with what the compiler already knows, then read.
 
-## Common Pitfalls & Anti-Patterns
+## Let Godot Look First
 
-### _process() Abuse
-
-```gdscript
-# BAD: Using _process for everything
-func _process(delta):
-    # Movement that could be in _physics_process
-    position += velocity * delta
-    # Animation updates
-    update_animation()
-
-# GOOD: Use the right callback
-func _physics_process(delta):
-    # Physics-related movement
-    position += velocity * delta
-
-func _process(delta):
-    # Non-physics updates (UI, animations)
-    update_animation()
+```bash
+godot --headless --path . --import                                   # Registers global classes
+godot --headless --path . --check-only --script res://player.gd      # Exit code 1 on a parse error
 ```
 
-### Hardcoded Paths
+In **Project Settings > Debug > GDScript**, raise these from Ignore to Warn or Error: `untyped_declaration`, `unsafe_property_access`, `unsafe_method_access`.
+
+## Common Pitfalls
+
+### Movement in _process()
 
 ```gdscript
-# BAD
-var sprite = get_node("Character/Sprite2D")
+# BAD: moves through walls, and depends on the frame rate
+func _process(delta: float) -> void:
+    position += velocity * delta
+
+# GOOD: bodies move in the physics step. move_and_slide() applies delta itself
+func _physics_process(_delta: float) -> void:
+    move_and_slide()
+```
+
+### Fragile Node References
+
+```gdscript
+# BAD: breaks when a node moves, and searches the tree every time
+func flash() -> void:
+    get_node("../../UI/HUD/HealthBar").value = 5
 
 # GOOD
-@onready var sprite = $Sprite2D as Sprite2D
+@onready var sprite: Sprite2D = $Sprite2D          # Own child, typed
+@onready var health_bar: ProgressBar = %HealthBar  # Unique name, may move within the scene
+@export var target: Node2D                         # Outside this scene
 ```
 
-### Signal Leaks
+Flag `$Sprite2D as Sprite2D`: a wrong type silently becomes `null`. The type hint raises an error instead. 4.8 warns about it (`onready_with_cast`).
+
+### Signal Connections
+
+Godot disconnects a node's own methods when that node is freed. Two cases remain:
 
 ```gdscript
-# BAD: Forgetting to disconnect signals
-func _ready():
-    EventBus.some_signal.connect(on_some_signal)
-    # If this node is freed, the callback still holds a reference
+# Fine: ends with this node
+func _ready() -> void:
+    EventBus.level_completed.connect(_on_level_completed)
 
-# GOOD: Auto-disconnect when using method references
-func _ready():
-    EventBus.some_signal.connect(on_some_signal)  # Godot auto-handles method refs
+func _on_level_completed(level_id: int) -> void:
+    print(level_id)
 
-# GOOD: Manual disconnect for lambdas
-func _ready():
-    var callback = func(): handle_event()
-    EventBus.some_signal.connect(callback)
+# Problem 1: a lambda that uses a local variable is not tied to this node, so it runs after the node is gone.
+# Keep the Callable, or use a method with bind()
+var _callback: Callable
 
-func _exit_tree():
-    EventBus.some_signal.disconnect(callback)
+func watch(label: Label) -> void:
+    _callback = func(id: int): label.text = str(id)
+    EventBus.level_completed.connect(_callback)
+
+# Problem 2: a node that leaves and enters the tree again connects twice, if it connects in _enter_tree()
+func _exit_tree() -> void:
+    if _callback.is_valid() and EventBus.level_completed.is_connected(_callback):
+        EventBus.level_completed.disconnect(_callback)
 ```
 
-## Performance Review Checklist
-
-### Callback Selection
-
-| Use Case | Correct Callback | Why |
-|----------|-----------------|-----|
-| Physics movement | `_physics_process` | Fixed timestep, syncs with physics server |
-| Non-physics updates | `_process` | Frame-rate dependent, for UI/rendering |
-| One-time setup | `_ready` | Called once when node enters tree |
-| Frame before ready | `_enter_tree` | Called before `_ready`, even if tree paused |
-| Cleanup | `_exit_tree` | Called when node is removed from tree |
-| Physics tick (input) | `_physics_input_event` | For character body input handling |
-
-### Memory Management
-
-- [ ] All `queue_free()` calls have corresponding signal disconnections
-- [ ] No circular references between nodes
-- [ ] Large resources (textures, audio) unloaded when no longer needed
-- [ ] Scene instances properly freed after use
-- [ ] Autoload nodes don't hold unnecessary references
-
-### Code Style Guidelines
-
-#### GDScript Style
-
-- Use 4-space indentation (not tabs)
-- Follow [GDScript Style Guide](https://godotengine.org/doc/en/latest/tutorials/scripting/gdscript/gdscript_styleguide.html)
-- Use `@export` for inspector-exposed variables
-- Use `@onready` for node paths
-- Type annotations on function parameters and return values
-- Use `const` for compile-time constants
-
-#### C# Style
-
-- Use PascalCase for class names, camelCase for members
-- Use Godot's `[Export]` attributes for inspector properties
-- Implement `_ExitTree()` for cleanup of event subscriptions
-- Prefer structs for small value types to avoid GC pressure
-
-### Memory Management Patterns
+### Freed Objects
 
 ```gdscript
-# Proper node lifecycle
-func spawn_enemy():
-    var enemy = enemy_scene.instantiate()
-    add_child(enemy)
-    # Enemy manages its own cleanup via queue_free() on death
-
-func load_level(level_path: String):
-    # Unload previous level
-    if current_level:
-        current_level.queue_free()
-        current_level = null
-
-    # Load new level
-    var scene = load(level_path)
-    current_level = scene.instantiate()
-    add_child(current_level)
+func attack() -> void:
+    await get_tree().create_timer(0.5).timeout
+    # Anything may have been freed while waiting
+    if not is_instance_valid(target):
+        return
+    target.take_damage(10)
 ```
 
-## Godot 4.7 Code Review Notes
+Every `await` deserves this question: what if the scene changed meanwhile?
 
-- Check for **HDR rendering** configuration in project settings
-- Review **AreaLight3D** usage for new 4.7 features (modes, intensity profiles)
-- Verify **VirtualJoystick** is used instead of custom implementations on mobile
-- Check that **tween_await()** replaces nested callback patterns where applicable
+### Shared Resources
+
+```gdscript
+# BAD: every enemy that uses this .tres loses health
+func hurt() -> void:
+    stats.health -= 10
+
+# GOOD: a copy per enemy
+func _ready() -> void:
+    stats = stats.duplicate_deep()  # 4.5+
+```
+
+## Which Callback
+
+| Use Case | Callback |
+|----------|----------|
+| Movement, forces, physics queries | `_physics_process` |
+| Camera, UI, visual effects | `_process` |
+| Setup that needs the children | `_ready` (once) |
+| Setup each time the node enters the tree | `_enter_tree` |
+| Cleanup | `_exit_tree` |
+| One key press | `_unhandled_input` |
+| Clicks on a 3D or 2D body | the `input_event` signal |
+
+## Checklist
+
+### Correctness
+- [ ] Return values of `load()`, `FileAccess.open()` and everything that returns `Error` are checked
+- [ ] No adding or removing of collision objects inside physics callbacks without `call_deferred()`
+- [ ] RPCs with `"any_peer"` validate the sender and the values
+- [ ] Nodes created with `new()` or `instantiate()` are added to the tree or freed
+- [ ] `RefCounted` objects do not refer to each other in a circle (nodes do not have this problem)
+
+### Performance
+- [ ] No `load()`, `get_nodes_in_group()` or string building every frame
+- [ ] Variables are typed: typed GDScript runs faster
+- [ ] Per-frame raycasts reuse their query and result objects (`intersect_ray_into()`, 4.8)
+- [ ] Nodes with an empty `_process()` have it removed
+
+### GDScript Style
+- Tabs for indentation in script files, as the official style guide and the editor do
+- `snake_case` functions, variables and files; `PascalCase` classes; `CONSTANT_CASE` constants
+- Order: `class_name`, `extends`, signals, enums, constants, exports, variables, built-in methods, own methods
+- `##` for documentation comments. Strings used as comments warn since 4.8
+
+### C# Style
+- `PascalCase` for types, methods and properties, `_camelCase` for private fields
+- Classes that extend a Godot type are `partial`
+- `-=` for every event subscription to a custom signal, in `_ExitTree()`
+
+## Outdated API to Flag
+
+| Found | Replace With |
+|-------|--------------|
+| `yield`, `onready var`, `export var`, `.instance()` | Godot 3. `await`, `@onready`, `@export`, `.instantiate()` |
+| `TileMap` | `TileMapLayer` |
+| `SkeletonIK3D` | The solvers of 4.6, see `godot-inverse-kinematics` |
+| `SpinBox.prefix`, `suffix` | `format` (4.8) |
+| `sync` of blend spaces | `sync_mode` (4.7) |
+| `Image.compress(…, astc_format)` | `profile` (4.8) |
+| `EditorInterface.get_editor_main_screen()` | `EditorPlugin.add_dock()` (4.8) |
+| Own Alt+Enter fullscreen toggle | Built in since 4.8, so it now toggles twice |
+| `ClassDB.can_instantiate()` for script classes | `ProjectSettings.get_global_class_list()` (4.8) |
 
 ## Quick Review Commands
 
 ```bash
-# Find all _process calls that might be physics-related
-grep -rn "_process" --include="*.gd" scripts/
+# Movement in the wrong callback
+grep -rn -A8 "func _process" --include="*.gd" . | grep -E "velocity|move_and|position \+="
 
-# Find hardcoded get_node calls (should use @onready)
-grep -rn "get_node(" --include="*.gd" scripts/
+# Node paths that climb up
+grep -rnE "get_node\(\"\.\.|\\$\"\.\." --include="*.gd" .
 
-# Find potential signal leaks (connect without disconnect pattern)
-grep -rn "\.connect(" --include="*.gd" scripts/
+# Godot 3 leftovers
+grep -rnE "yield\(|^onready |^export |\.instance\(\)|PoolStringArray" --include="*.gd" .
 
-# Find queue_free usage to verify cleanup
-grep -rn "queue_free" --include="*.gd" scripts/
+# Strings used as comments (warns in 4.8)
+grep -rnE '^\s*"""' --include="*.gd" .
 ```
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
-When the MCP bridge is running (Phase 2), these tools enhance code review:
+When the MCP bridge is running, these tools can support a review:
 
 - **`script_read`** — Read any script file for review without opening the editor
-- **`script_validate`** — Run syntax validation with `checkDeprecated: true` and `suggestTweenAwait: true`
-- **`file_search`** — Search across all project files for patterns (e.g., `queue_free`, signal leaks)
+- **`script_validate`** — Validate the syntax of a script
+- **`file_search`** — Search across all project files for patterns
 - **`file_browse`** — List project directories to verify structure
 - **`class_db_info`** — Verify methods/properties exist before flagging issues
 
@@ -176,6 +198,7 @@ When the MCP bridge is running (Phase 2), these tools enhance code review:
 
 ## References
 
-- [GDScript Style Guide](references/gdscript-styleguide.md)
-- [Performance Optimization Guide](references/performance-checklist.md)
-- [Memory Management Patterns](references/memory-patterns.md)
+- [GDScript style guide](https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/gdscript_styleguide.html)
+- [GDScript warning system](https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/warning_system.html)
+- [C# style guide](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_style_guide.html)
+- [Upgrading to Godot 4.8](https://docs.godotengine.org/en/stable/tutorials/migrating/upgrading_to_godot_4.8.html)

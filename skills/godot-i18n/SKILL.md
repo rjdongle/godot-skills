@@ -112,6 +112,25 @@ func _notification(what: int) -> void:
         $ScoreLabel.text = tr("SCORE").format([score])
 ```
 
+### First Start
+
+The engine picks the language by itself. To choose among the languages that you offer, look at the whole list the player has set in their system (4.8+), not only at the first:
+
+```gdscript
+func pick_language(available: PackedStringArray) -> String:
+    for locale in OS.get_preferred_locales():  # Before 4.8: [OS.get_locale()]
+        var best := ""
+        var best_score := 0  # 10 is an exact match, 0 another language
+        for candidate in available:
+            var score := TranslationServer.compare_locales(locale, candidate)
+            if score > best_score:
+                best = candidate
+                best_score = score
+        if best:
+            return best
+    return "en"
+```
+
 ### Language Selector UI
 
 ```gdscript
@@ -153,6 +172,14 @@ msgstr[0] "Tienes %d objeto."
 msgstr[1] "Tienes %d objetos."
 ```
 
+A `SpinBox` can do this by itself since 4.8:
+
+```gdscript
+$SpinBox.format = "%s day"
+$SpinBox.plural_format = "%s days"
+$SpinBox.format_auto_translate_mode = Node.AUTO_TRANSLATE_MODE_ALWAYS
+```
+
 ## RTL Text Support
 
 For Arabic, Hebrew, and other right-to-left languages, the text direction is found automatically, and containers and anchors are mirrored when the language is right-to-left. This needs nothing but controls that do not fight it.
@@ -192,6 +219,8 @@ func use_font_with_fallback(label: Label, latin: Font, cjk: Font) -> void:
 
 `FontFile.allow_system_fallback` (on by default) also searches the fonts of the player's system. It is not available on the web, so ship the fonts you need there.
 
+The name of the game itself can be translated too. Since 4.8, **Internationalization > Locale > Translation Add Project Title to Translation Template** puts it into the `.pot` file.
+
 ## Translation Best Practices
 
 ### Use Contexts
@@ -219,11 +248,19 @@ var good = tr("You found {item} in {location}!").format({"item": item_name, "loc
 
 German and Russian texts are often a third longer. Use containers and `autowrap_mode` instead of fixed sizes, and try **Project Settings > Internationalization > Pseudolocalization**: it makes every translated text longer and accented, so missing `tr()` calls and cut-off labels stand out.
 
+Where the size is fixed, a `Label` or `RichTextLabel` can shrink its text since 4.8:
+
+```gdscript
+$Title.resize_font_to_fit = true
+$Title.minimum_font_size = 14
+$Title.maximum_font_size = 32
+```
+
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
 When the MCP bridge is running (Phase 2), these tools can inspect and modify your project live:
 
-- **`project_info`** — Check configured locales and translation file paths
+- **`project_settings_read`** — Check configured locales and translation file paths
 - **`script_read`** / **`script_edit`** — Read and modify localization scripts
 
 > **Note:** MCP tools require the Godot editor to be running with the MCP plugin enabled. Skills work independently without the bridge.

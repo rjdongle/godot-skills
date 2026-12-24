@@ -301,6 +301,32 @@ func aoe_attack(center: Vector3, radius: float, damage: int) -> void:
             collider.take_damage(damage)
 ```
 
+### Queries Without Garbage (Godot 4.8+)
+
+`intersect_ray()` builds a dictionary for every hit. For many rays per tick, `intersect_ray_into()` writes into an object that you keep. There are the same variants for points and shapes, in 2D and 3D.
+
+```gdscript
+var _ray := PhysicsRayQueryParameters3D.new()
+var _hit := PhysicsIntersectRayResult3D.new()
+
+func _physics_process(_delta: float) -> void:
+    _ray.from = global_position
+    _ray.to = global_position + Vector3.DOWN * 2.0
+    # Test the return value: after a miss, the object still holds the previous hit
+    if get_world_3d().direct_space_state.intersect_ray_into(_ray, _hit):
+        print(_hit.position, _hit.normal, _hit.collider)
+
+var _found := PhysicsIntersectShapeResult3D.new()
+
+func count_in_range(query: PhysicsShapeQueryParameters3D) -> int:
+    _found.max_intersections = 64  # Set once
+    if not get_world_3d().direct_space_state.intersect_shape_into(query, _found):
+        return 0
+    for i in _found.get_intersection_count():
+        print(_found.get_collider(i))
+    return _found.get_intersection_count()
+```
+
 ### Collision Layer Optimization
 
 - Only check layers you need — avoid `collision_mask = 0xFFFFFFFF`
@@ -313,7 +339,9 @@ func aoe_attack(center: Vector3, radius: float, damage: int) -> void:
 - **4.6**: Jolt Physics is the default 3D engine for new projects. Projects upgraded from earlier versions keep theirs. See Project Settings > Physics > 3D > Physics Engine.
 - **4.7, with Jolt**: `SoftBody3D` weighs 1 kg in total by default, its stiffness behaves differently, and `Area3D` now reports it. Check soft bodies after upgrading.
 - **4.7, with Jolt**: the sign of `WorldBoundaryShape3D.plane.d` is interpreted the other way round than in 4.6.
-- **4.8**: no breaking physics changes from 4.7.
+- **4.8**: nothing in scripts breaks. Bone followers such as `BoneAttachment3D` are no longer interpolated by default.
+- **4.8**: `RigidBody3D.get_velocity_at_position()`, also in 2D, gives the speed of one point of a spinning body, for impact sounds and damage.
+- **4.8, with Jolt**: `Generic6DOFJoint3D.set_angular_target_rotation()` drives a joint toward a rotation, for active ragdolls and motorized arms.
 
 ## Quick Reference: Movement Methods
 
@@ -329,12 +357,12 @@ func aoe_attack(center: Vector3, radius: float, damage: int) -> void:
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
-When the MCP bridge is running (Phase 2), these tools enhance physics debugging:
+When the MCP bridge is running, these tools help with physics work:
 
-- **`physics_debug_draw`** — Toggle collision shape visualization in editor
-- **`physics_query_shape`** — Run shape queries from any position without placing nodes
-- **`rigid_body_apply_force`** — Apply forces to rigid bodies for testing
-- **`physics_stats`** — View active physics bodies, sleep count, and frame cost
+- **`scene_tree`** — Find bodies without a collision shape
+- **`scene_set_property`** — Change layers, masks and shapes in the open scene
+- **`project_settings_read`** — Check the physics engine, tick rate and interpolation
+- **`scene_run`** / **`debugger_output`** — Run the scene and read physics errors
 
 > **Note:** MCP tools require the Godot editor to be running with the MCP plugin enabled. Skills work independently without the bridge.
 

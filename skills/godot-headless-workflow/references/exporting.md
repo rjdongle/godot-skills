@@ -9,8 +9,10 @@ Export from CI or an agent shell with zero editor interaction, once presets exis
    - Linux: `~/.local/share/godot/export_templates/<version>/`
    - macOS: `~/Library/Application Support/Godot/export_templates/<version>/`
    Install via any editor's Manage Export Templates UI once, or copy manually.
-2. Android toolchain (per build host): JDK 17, Android SDK with build-tools/platform-tools,
-   debug keystore. Typical `ANDROID_HOME`: `%LOCALAPPDATA%\Android\Sdk` (Windows),
+2. Android toolchain (per build host): JDK 17 and the Android SDK. With a screen, let Godot 4.8 install
+   both: **Project > Setup Android Build**. Without one, for 4.8:
+   `android sdk install platform-tools build-tools/36.1.0 platforms/android-36 cmdline-tools/latest ndk/29.0.14206865 cmake/3.22.1`,
+   then set `export/android/java_sdk_path` and `export/android/android_sdk_path` in the editor settings. Typical `ANDROID_HOME`: `%LOCALAPPDATA%\Android\Sdk` (Windows),
    `~/Android/Sdk` (Linux).
 3. iOS builds always finish on macOS/Xcode — see iOS section. Generating the Xcode project
    folder itself works fine from Windows or Linux.
@@ -29,7 +31,10 @@ export_path="builds/win/game.exe"
 name="Android"
 platform="Android"
 export_path="builds/android/game.aab"
-gradle_build/use_gradle_build=true        # REQUIRED for native plugins (RevenueCat etc.)
+
+[preset.1.options]
+gradle_build/use_gradle_build=true        ; REQUIRED for native plugins (RevenueCat etc.) and for AAB
+gradle_build/export_format=1              ; 0 = APK, 1 = AAB
 package/unique_name="com.yourstudio.game"
 
 [preset.2]
@@ -38,7 +43,8 @@ platform="iOS"
 export_path="builds/ios/game.xcodeproj"
 ```
 
-After hand-editing presets, validate with a real export — typos fail at export time.
+A preset written by hand needs a `[preset.N.options]` section for its options, and `gradle_build/...`
+and `package/...` belong there. After hand-editing presets, validate with a real export — typos fail at export time.
 
 ## Commands
 
@@ -53,7 +59,7 @@ godot --headless --path . --export-release "Android" builds/android/game.apk    
 godot --headless --path . --export-release "iOS" builds/ios/                     # Xcode project folder
 ```
 
-Exit code 0 + file exists = success. On failure read the FULL log — export errors cascade
+Success = exit code 0, the file exists, **and** no `ERROR:` in the log. On failure read the FULL log — export errors cascade
 (missing template → missing SDK → signing failure).
 
 ## Android Signing
@@ -78,6 +84,10 @@ manager / secure transfer); signing with different keystores breaks update compa
 Native Android plugins (RevenueCat, ads, Firebase…) require **Gradle Build enabled** in the
 preset. First gradle build downloads dependencies (slow); subsequent builds cache. If gradle
 fails, check: JDK version (17), `ANDROID_HOME`, and that plugin versions are mutually compatible.
+
+**After upgrading to 4.8**: `res://android/build` has a new layout. Install the template again
+(**Project > Setup Android Build**, or add `--install-android-build-template` to an export command) and move your
+changes: `GodotApp.java` and `res/` are now below `android/build/dataLib/src/main/`.
 
 ## iOS Pipeline
 

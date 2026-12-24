@@ -140,6 +140,31 @@ var aim := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down", 0.25)
 
 Both `get_vector()` and `get_action_strength()` already start from 0 at the edge of the dead zone. A second dead zone on top makes the stick feel dead.
 
+### Touchpads and Motion (Godot 4.8+)
+
+Gamepads such as the DualSense have a touchpad. Positions go from (0, 0) at the top left to (1, 1):
+
+```gdscript
+func read_touchpad(device: int) -> void:
+    if Input.get_joy_num_touchpads(device) == 0:
+        return
+    for finger in Input.get_joy_touchpad_fingers(device):
+        print(finger, Input.get_joy_touchpad_finger_position(device, finger))
+
+# Gyro aiming, 4.7+. Turn the sensors on before reading them
+func start_gyro(device: int) -> void:
+    if Input.has_joy_motion_sensors(device):
+        Input.set_joy_motion_sensors_enabled(device, true)
+
+func read_gyro(device: int, delta: float) -> void:
+    var turn := Input.get_joy_gyroscope(device) * delta  # Radians per second, around each axis
+    rotate_y(turn.y)
+```
+
+Since 4.8, the gyro calibrates itself while the gamepad lies still. A slow, steady aim can look the same, so switch it off during play with `Input.set_joy_motion_sensors_auto_calibration_enabled(device, false)`.
+
+On phones, `Input.get_device_orientation()` returns the rotation of the device without drift. Turn on **Project Settings > Input Devices > Sensors > Enable Device Orientation** first.
+
 ## Input Remapping UI
 
 Let players customize controls:
@@ -319,6 +344,8 @@ func _spread() -> float:
     return points[0].distance_to(points[1]) if points.size() >= 2 else 0.0
 ```
 
+Since 4.8, `InputEventScreenTouch.long_press` is true for a long press, on Android and iOS. Elsewhere, measure the time yourself.
+
 To test with a mouse, turn on **Project Settings > Input Devices > Pointing > Emulate Touch From Mouse**.
 
 ## Accessibility Patterns
@@ -355,13 +382,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 - **4.7**: keyboard and mouse events no longer have device 0, but `InputEvent.DEVICE_ID_KEYBOARD` and `InputEvent.DEVICE_ID_MOUSE`. Code that assigns players by `event.device == 0` must check the event type too.
 - **4.8**: Alt+Enter switches fullscreen by default, through the action `ui_toggle_fullscreen`. Remove your own shortcut or change that action.
-- **4.8**: gyro sensors calibrate themselves. New projects ignore gamepads while the window has no focus.
+- **4.8**: new projects ignore gamepads while the window has no focus (`input_devices/joypads/ignore_joypad_on_unfocused_application`). Older projects can turn it on.
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
 When the MCP bridge is running (Phase 2), these tools can inspect and modify your project live:
 
-- **`project_info`** — Check configured input actions and settings
+- **`project_settings_read`** — Check configured input actions and settings
 - **`script_read`** / **`script_edit`** — Read and modify input scripts
 
 > **Note:** MCP tools require the Godot editor to be running with the MCP plugin enabled. Skills work independently without the bridge.

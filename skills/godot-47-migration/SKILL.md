@@ -1,6 +1,6 @@
 ---
 name: godot-47-migration
-description: "Godot 4.7 migration guide: new features (HDR, Steam Frame, AreaLight3D, VirtualJoystick, tween_await, Perfetto tracing), breaking changes, and step-by-step migration patterns for existing Godot 4.x projects. Use when upgrading a Godot project to version 4.7."
+description: "Godot 4.7 migration guide: breaking changes, changed defaults and new features (HDR output, AreaLight3D, VirtualJoystick, awaiting tweens, Perfetto tracing) for existing Godot 4.x projects. Use when upgrading a project to 4.7, or through 4.7 on the way to 4.8."
 license: MIT
 compatibility:
   - godot-4.0
@@ -11,6 +11,7 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
@@ -24,124 +25,76 @@ metadata:
 
 # Godot 4.7 Migration Guide
 
-Complete guide for migrating Godot 4.x projects to version 4.7.
+Upgrading a project from 4.6 to 4.7. Going on to 4.8? Read this first, then `godot-48-migration`.
 
-## What's New in Godot 4.7
+## Steps
 
-### Rendering & Visual
-- **HDR output settings** — Configure HDR display support in project settings
-- **New AreaLight3D** — Enhanced area lighting with new modes and intensity profiles
-- **Nearest-neighbor viewport scaling** — Pixel-perfect rendering for retro-style games
+1. Commit everything
+2. Open the project in the new version and run **Project > Tools > Upgrade Project Files**
+3. Run `godot --headless --path . --import` and read the output for errors
+4. Go through the changes below
+5. Test every target platform
 
-### UI & Controls
-- **VirtualJoystick** — Built-in virtual joystick node replaces third-party solutions
-- **PopupMenu search** — Native search in popup menus
-- **Control offset transforms** — New transform system for UI animation
+## Changes That Need Attention
 
-### Animation
-- **Collapsible animation tracks** — Better organization in AnimationTrackEdit
-- **tween_await()** — Await tween completion for sequential chains
+| Area | Change | Do |
+|------|--------|-----|
+| Animation | Blend spaces have `sync_mode` instead of the boolean `sync` | If walk and run drift apart, set it again on each blend space |
+| Animation | `LookAtModifier3D.relative` is off by default | Turn it on for nodes that relied on it |
+| Audio | The default `area_mask` of positional players is 0, not 1 | If areas with **Audio Bus Override** stopped working, set the mask to layer 1 |
+| Audio | `AudioEffectSpectrumAnalyzer.tap_back_pos` removed | Remove it |
+| Jolt | `WorldBoundaryShape3D.plane.d` has the opposite sign | Flip the sign |
+| Jolt | `SoftBody3D` weighs 1 kg in total by default, not 1 kg per point, and its stiffness acts differently | Set mass and stiffness again, then test |
+| Jolt | `Area3D` reports soft bodies | Check the type in `body_entered` |
+| 2D | Antialiased lines are thinner: the feather is no longer added | Raise the line width |
+| UI | `RichTextLabel.add_image()`: sizes are `float`, percent flags became units | Use `ImageUnit` |
+| Input | Keyboard and mouse events no longer have device 0 | Check the event type, or compare with `InputEvent.DEVICE_ID_KEYBOARD` and `DEVICE_ID_MOUSE` |
+| GDScript | A function that overrides one with a typed return needs an explicit `return` | Add it |
+| GDScript | Changing one element of a packed array property no longer calls its setter | Assign the whole array |
+| Shaders | The `LinearToSRGB` visual shader node no longer clamps in Forward+ and Mobile | Add a `Clamp` node |
 
-### Mobile & Android
-- **Perfetto tracing** — Built-in Android performance profiling
-- **Android XR settings** — New project settings for extended reality
+New projects start with stretch mode `canvas_items` and aspect `expand`; upgraded ones keep theirs. The editor and exported games need macOS 11 or later.
 
-### Steam Integration
-- **Steam Frame configuration** — Enhanced Steam overlay and frame support
+## New in 4.7
 
-## Step-by-Step Migration
+### Waiting Inside a Tween
 
-### Step 1: Backup Your Project
-```bash
-cp -r MyGame MyGame_backup_4.6
-```
-
-### Step 2: Open in Godot 4.7 Editor
-1. Launch Godot 4.7
-2. Open your existing project
-3. Editor will auto-migrate project.godot settings
-4. Review migration warnings in the output panel
-
-### Step 3: Update project.godot Settings
-```ini
-# Add HDR support if needed
-[rendering]
-environment/default_environment="default_world.tres"
-
-# Add Steam Frame config if using Steam
-[steam]
-app_id="YOUR_APP_ID"
-```
-
-### Step 4: Review AreaLight3D Changes
-- Check all AreaLight3D nodes for new property options
-- Update intensity profiles if using custom values
-
-### Step 5: Replace Custom VirtualJoysticks
-If using third-party virtual joystick implementations:
-1. Remove custom VirtualJoystick scripts
-2. Add the built-in VirtualJoystick node to your scene
-3. Update input handling code (axis names may differ)
-
-### Step 6: Update Tween Patterns
-Replace nested callbacks with `tween_await()`:
+`tween_await()` is a **step that waits for a signal**. To wait for the tween itself, `await tween.finished` as before.
 
 ```gdscript
-# Before (4.6)
-func play_sequence():
-    var tween = create_tween()
-    tween.tween_property($Sprite, "position:x", 100, 1.0)
-    tween.finished.connect(func():
-        var tween2 = create_tween()
-        tween2.tween_property($Sprite, "position:y", 50, 0.5)
-    )
-
-# After (4.7)
-func play_sequence():
-    await create_tween().tween_property($Sprite, "position:x", 100, 1.0).finished
-    await create_tween().tween_property($Sprite, "position:y", 50, 0.5).finished
+func open_chest() -> void:
+    var tween := create_tween()
+    tween.tween_property($Lid, "rotation:x", -1.5, 0.5)
+    tween.tween_callback($AnimationPlayer.play.bind("sparkle"))
+    tween.tween_await($AnimationPlayer.animation_finished).set_timeout(3.0)
+    tween.tween_property($Item, "position:y", 1.0, 0.4)
+    await tween.finished
 ```
 
-### Step 7: Test All Platforms
-- Windows desktop build
-- Linux/X11 build
-- Android build (verify Perfetto tracing works)
-- HTML5 build
-- Steam build (if applicable)
+### The Rest
 
-## Breaking Changes Checklist
-
-- [ ] Review VirtualJoystick API changes if using custom implementations
-- [ ] Update tween callback patterns to use await syntax
-- [ ] Test HDR rendering pipeline impact on visual quality
-- [ ] Verify Android XR settings if targeting XR devices
-- [ ] Check Steam Frame configuration compatibility
-
-## Godot 4.7 Feature Quick Reference
-
-| Feature | Category | Skill Coverage |
-|---------|----------|---------------|
-| HDR output | Rendering | godot-project-setup |
-| AreaLight3D | Rendering | godot-code-review |
-| VirtualJoystick | Mobile | godot-brainstorming |
-| tween_await() | Animation | godot-gdscript-patterns |
-| Perfetto tracing | Profiling | godot-debugging |
-| Steam Frame | Networking | godot-project-setup |
+| Feature | Skill |
+|---------|-------|
+| `VirtualJoystick`: touch joystick that presses input actions | `godot-input` |
+| `offset_transform_*`: animate controls inside containers | `godot-ui` |
+| Search field in `PopupMenu` | `godot-ui` |
+| HDR output on capable screens | `godot-project-setup` |
+| `AreaLight3D`: light from a rectangle. Expensive | `godot-performance` |
+| `DrawableTexture2D`: paint into a texture at runtime | `godot-shaders-vfx` |
+| Nearest-neighbor scaling of the 3D resolution | `godot-performance` |
+| Android export templates with Perfetto tracing | `godot-performance` |
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
-When the MCP bridge is running (Phase 2), these tools support migration:
+When the MCP bridge is running, these tools can help with an upgrade:
 
-- **`script_validate`** — Run with `suggestTweenAwait: true` to detect nested tween callbacks and suggest `await` migration
-- **`project_settings_read`** — Check current HDR/Steam settings before migration
-- **`project_settings_set`** — Apply 4.7 settings (e.g., `rendering/hdr`, `steam/frame/*`) directly
-- **`file_search`** — Search for deprecated API patterns across the project
-- **`class_db_info`** — Verify new 4.7 classes like AreaLight3D and VirtualJoystick are available
+- **`file_search`** — Search for the patterns above across the project
+- **`project_settings_read`** — Check current settings before and after
+- **`class_db_info`** — Look up a changed method in the running version
 
 > **Note:** MCP tools require the Godot editor to be running with the MCP plugin enabled. Skills work independently without the bridge.
 
 ## References
 
-- [Full Migration Guide](../../docs/migration-4.7.md)
-- [Godot 4.7 Changelog](https://github.com/godotengine/godot/releases)
-- [Godot 4 Migration Guide](https://godotengine.org/article/migration-guide-godot-4/)
+- [Upgrading from Godot 4.6 to 4.7](https://docs.godotengine.org/en/stable/tutorials/migrating/upgrading_to_godot_4.7.html)
+- [Godot 4.8 migration](../godot-48-migration/SKILL.md)

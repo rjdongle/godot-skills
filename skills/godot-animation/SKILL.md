@@ -124,6 +124,34 @@ func attack():
     $AnimationTree.set("parameters/OneShot/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
 ```
 
+### Reacting to Nodes Inside the Tree (Godot 4.8+)
+
+Before 4.8, code had to poll whether a OneShot had ended. Now an observer has signals for it. OneShot, Transition and blend space nodes each accept one at `parameters/<node>/observer`. The slot is empty until you fill it, in the inspector of the AnimationTree or in code:
+
+```gdscript
+@onready var anim_tree: AnimationTree = $AnimationTree
+
+func _ready():
+    var attack_events := AnimationNodeObserverOneShot.new()
+    anim_tree.set("parameters/OneShot/observer", attack_events)
+    attack_events.started.connect(_on_attack_started)
+    attack_events.finished.connect(_on_attack_finished)
+
+func _on_attack_started():
+    $Hitbox.monitoring = true
+
+func _on_attack_finished():
+    $Hitbox.monitoring = false
+```
+
+| Observer | Signals |
+|----------|---------|
+| `AnimationNodeObserverOneShot` | `started`, `fade_in_finished`, `fade_out_started`, `finished` |
+| `AnimationNodeObserverTransition` | `state_started`, `state_finished` |
+| `AnimationNodeObserverBlendSpace` | `closest_point_changed` |
+
+A state machine has its own signals on the playback object: `state_started` and `state_finished`.
+
 ## Blend Spaces
 
 The only parameter of a blend space is `blend_position`: a `float` in 1D, a `Vector2` in 2D. The path contains the name you gave the node.
@@ -231,6 +259,7 @@ func _physics_process(delta: float):
 - Multiplayer games (server authority conflicts)
 - Characters that need precise position control
 - Games with custom physics responses
+
 ## Tweens
 
 ### Sequential Animations
@@ -272,6 +301,14 @@ Set a timeout when the signal might never come, or the tween waits forever.
 - Use a tween for simple moves whose end value is only known at runtime
 - Use `animation_finished` signal instead of polling for completion
 
+## Version Notes
+
+- **4.7**: blend spaces have `sync_mode` instead of `sync`
+- **4.8**: observers (above), and tracks can use **Makima** interpolation (`Animation.INTERPOLATION_MAKIMA`), a smooth curve that overshoots less than Cubic
+- **4.8**: `AnimationNodeBlendSpace2D.triangles` was removed. Use the triangle methods
+- **4.8**: `AnimationPlayer.clear_cache_on_stop = false` keeps the cache between animations. It saves time for characters that start and stop often
+- **4.8**: `Skeleton3D.set_bone_skin_scale()` makes one bone thicker without scaling its children, for body shapes. `BoneSpaceAdjuster3D` moves the child bones to match
+
 ## Quick Reference: Animation Methods
 
 | Method | Use Case |
@@ -287,12 +324,12 @@ Set a timeout when the signal might never come, or the tween waits forever.
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
-When the MCP bridge is running (Phase 2), these tools enhance animation debugging:
+When the MCP bridge is running, these tools help with animation work:
 
-- **`animation_play`** — Play any animation from the project without opening the editor
-- **`animation_list`** — List all available animations and their libraries
-- **`animation_state_get`** — Query current AnimationTree state machine status
-- **`animation_preview_frame`** — Preview a specific frame of any animation
+- **`scene_tree`** — Find the AnimationPlayer, AnimationTree and skeleton of the open scene
+- **`scene_set_property`** — Change their settings
+- **`class_db_info`** — Look up methods and signals of an animation class
+- **`scene_run`** / **`debugger_output`** — Play the scene and read warnings about missing tracks
 
 > **Note:** MCP tools require the Godot editor to be running with the MCP plugin enabled. Skills work independently without the bridge.
 

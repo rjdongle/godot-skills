@@ -33,7 +33,7 @@ Results on a 0.6 m arm with a target 0.5 m from the hand's starting point:
 
 By default the solver continues from last frame's result, so a chain eases toward its target. Use `deterministic` for replays or networked games, and raise `max_iterations` and `angular_delta_limit` with it.
 
-Joint limits can stop a chain short of its target. Keep limits few and wide.
+Joint limits can stop a chain short of its target. Keep limits few and wide. They are measured from the pose before the solver runs. Since 4.8, `chain.set_joint_use_rest_for_limitation(0, 1, true)` measures from the rest pose, so an animation cannot shift them.
 
 Other traits, from the engine docs: `FABRIK3D` zig-zags when the target is close to the root, `CCDIK3D` can flip or oscillate there, and none of the three changes a bone's twist.
 

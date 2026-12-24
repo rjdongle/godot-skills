@@ -117,6 +117,18 @@ func explode() -> void:
 | `ATTENUATION_INVERSE_SQUARE_DISTANCE` | Fades faster, for small sounds |
 | `ATTENUATION_LOGARITHMIC` | Fades with the logarithm of the distance |
 
+## Menu Sounds (Godot 4.8+)
+
+Sounds are part of the theme now, so buttons and sliders need no player nodes and no connected signals. Set them in the theme editor or in code:
+
+```gdscript
+func add_menu_sounds(menu_theme: Theme) -> void:
+    menu_theme.set_sound("hover_sound", "BaseButton", preload("res://sounds/hover.wav"))
+    menu_theme.set_sound("pressed_sound", "BaseButton", preload("res://sounds/click.wav"))
+```
+
+They play on the bus in **Project Settings > Audio > Buses > GUI Theme Bus** (`audio/buses/gui_theme_bus`), which is Master by default. Give them a bus of their own, so that players can turn them down. See `godot-ui` for all sound names.
+
 ## Sound Effect Randomization
 
 Avoid the "machine gun" effect by varying pitch, volume and clip. The built-in `AudioStreamRandomizer` does all three, in the editor or in code:
@@ -278,6 +290,7 @@ func play_directional_cue(direction: Vector3, sound: AudioStream) -> void:
 
 - **4.7**: the default `area_mask` of the positional players changed from layer 1 to none. If areas with **Audio Bus Override** stop working after an upgrade, set the mask again.
 - **4.7**: `AudioEffectSpectrumAnalyzer.tap_back_pos` was removed.
+- **4.8**: GUI sounds in themes (above).
 - **Formats**: WAV for short effects, Ogg Vorbis for music. MP3 also works.
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
@@ -285,7 +298,7 @@ func play_directional_cue(direction: Vector3, sound: AudioStream) -> void:
 When the MCP bridge is running (Phase 2), these tools can inspect and modify your project live:
 
 - **`script_read`** / **`script_edit`** — Read and modify audio scripts
-- **`project_info`** — Check configured audio buses and settings
+- **`project_settings_read`** — Check configured audio buses and settings
 
 > **Note:** MCP tools require the Godot editor to be running with the MCP plugin enabled. Skills work independently without the bridge.
 

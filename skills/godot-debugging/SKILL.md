@@ -133,6 +133,17 @@ Node.print_orphan_nodes()  # Debug builds only
 
 The **ObjectDB Profiler** tab (4.6+) compares two snapshots and lists the objects that were added.
 
+## Running Without the Editor
+
+**Godot ends with exit code 0 after script errors**, for `--import` and for a normal run. In CI and in scripts, search the output:
+
+```bash
+godot --headless --path . --quit-after 300 2>&1 | tee run.log
+grep -E "^(SCRIPT |SHADER |USER )?ERROR:" run.log && echo "FAILED"
+```
+
+`--check-only --script x.gd` reports autoloads as undeclared. That is not an error in the script. See `godot-headless-workflow`.
+
 ## Common Error Patterns & Fixes
 
 ### `Could not find type "X" in the current scope.`
@@ -191,7 +202,10 @@ RPC errors about a missing node or a different checksum mean that the two sides 
 
 - **4.5+**: script backtraces in release builds: Project Settings > Debug > Settings > GDScript > Always Track Call Stacks
 - **4.7+**: each release offers Android export templates with Perfetto tracing built in
-- **4.8**: no changes that affect this workflow
+- **4.8**: new warnings: strings used as comments (use `#`), and `@onready var x = $X as Type` (write `@onready var x: Type = $X`)
+- **4.8**: **View Information** and **View Frame Time** also work in the 2D editor viewport
+- **4.8**: `Performance.RENDER_STREAMING_TEXTURE_MEM_USED` shows what texture streaming uses
+- **4.8**: release builds can no longer start the local debugger
 
 ## Debug Utility Functions
 

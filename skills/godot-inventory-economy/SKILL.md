@@ -215,6 +215,23 @@ func refresh() -> void:
         slot.update_display()
 ```
 
+### Search Box (Godot 4.8+)
+
+`FuzzySearch` finds items despite typing errors and swapped words:
+
+```gdscript
+var _search := FuzzySearch.new()
+
+func find_items(query: String, all: Array[ItemData]) -> Array[ItemData]:
+    var names: PackedStringArray = []
+    for data in all:
+        names.append(tr(data.display_name))
+    var found: Array[ItemData] = []
+    for result in _search.search_all(query, names):  # Best match first
+        found.append(all[result.original_index])
+    return found
+```
+
 ## Currency and Shop System
 
 ```gdscript

@@ -181,6 +181,9 @@ func finish_level():
 - **4.7**: an override of a method with a typed return needs an explicit `return`; changing one element of a packed array property no longer calls its setter
 - **4.7**: `Tween.tween_await(signal)` adds a step that waits for a signal. To wait for the tween itself, use `await tween.finished`
 - **4.8**: a script can no longer inherit from its own inner class
+- **4.8**: strings used as comments give a warning. Write `##` for documentation, `#` for the rest
+- **4.8**: `@onready var x = $X as Type` gives a warning, because a wrong node silently becomes `null`. Write `@onready var x: Type = $X`
+- **4.8**: `ClassDB.can_instantiate()` answers only for engine classes. Look up script classes with `ProjectSettings.get_global_class_list()`
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 

@@ -11,6 +11,7 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
@@ -27,221 +28,234 @@ metadata:
 
 Patterns for persisting game state reliably.
 
-## Resource-Based Saves (Recommended)
+## Which Format
 
-Godot's `Resource` system provides native serialization with type safety:
+| Format | Good for | Watch out |
+|--------|----------|-----------|
+| **JSON** | Most games: readable, easy to migrate | Numbers become floats, no vectors without conversion |
+| **`store_var()`** | Large or frequent saves: compact, keeps Godot types | Not readable |
+| **`ConfigFile`** | Settings | Not for much data |
+| **`.tres` / `.res`** | Data that ships with the game, saves during development | **Can contain scripts.** Loading one from a stranger or a cloud folder runs their code |
+
+Always write to `user://`. `res://` is read-only in exported games.
+
+## Collecting the Data
+
+Each object says what it wants to keep. Values only, no nodes:
 
 ```gdscript
-class_name SaveData extends Resource
+# player.gd, in the group "persistent"
+extends CharacterBody2D
 
-const SAVE_VERSION := 1
+var health := 100
 
-@export var save_version: int = SAVE_VERSION
-@export var timestamp: float = 0.0
-@export var player_position: Vector2 = Vector2.ZERO
-@export var player_health: int = 100
-@export var inventory: Array[Resource] = []
-@export var quest_flags: Dictionary = {}
+func save_state() -> Dictionary:
+    return {position = global_position, health = health}
+
+func load_state(state: Dictionary) -> void:
+    global_position = state.get("position", global_position)
+    health = state.get("health", health)
 ```
 
-### Save Manager
+## Save Manager
 
 ```gdscript
-class_name SaveManager extends Node
+# save_manager.gd, an autoload named "SaveManager"
+extends Node
 
-const SAVE_PATH := "user://savegame.tres"
+const VERSION := 2
 
-func save(data: SaveData) -> Error:
-    data.timestamp = Time.get_unix_time_from_system()
-    var error = ResourceSaver.save(data, SAVE_PATH)
-    if error != Error.OK:
-        push_error("SaveManager: Failed to save — %d" % error)
-    return error
+func get_path_of(slot: int) -> String:
+    return "user://save_%d.json" % slot
 
-func load() -> SaveData:
-    if not FileAccess.file_exists(SAVE_PATH):
-        return null
-    var data = ResourceLoader.load(SAVE_PATH) as SaveData
-    if not data:
-        push_error("SaveManager: Failed to load save file")
-        return null
-    return data
+func has_save(slot: int) -> bool:
+    return FileAccess.file_exists(get_path_of(slot))
 
-func delete() -> void:
-    DirAccess.remove_absolute(SAVE_PATH)
-
-func has_save() -> bool:
-    return FileAccess.file_exists(SAVE_PATH)
-```
-
-### Multiple Save Slots
-
-```gdscript
-func get_slot_path(slot_index: int) -> String:
-    return "user://savegame_%d.tres" % slot_index
-
-# Save slot metadata for UI display
-class_name SlotInfo extends Resource
-    @export var slot_index: int = 0
-    @export var timestamp: float = 0.0
-    @export var player_level: int = 1
-    @export var thumbnail: Texture2D = null
-```
-
-## JSON Serialization
-
-For human-readable saves or cross-platform data exchange:
-
-```gdscript
-func save_as_json(data: SaveData, path: String) -> Error:
-    var dict := {
-        "version": data.save_version,
-        "timestamp": data.timestamp,
-        "position": { "x": data.player_position.x, "y": data.player_position.y },
-        "health": data.player_health,
-        "inventory": [],
-        "quests": data.quest_flags
+func save_game(slot: int) -> Error:
+    var states := {}
+    for node in get_tree().get_nodes_in_group("persistent"):
+        states[str(node.get_path())] = node.save_state()
+    var data := {
+        version = VERSION,
+        saved_at = Time.get_unix_time_from_system(),
+        scene = get_tree().current_scene.scene_file_path,
+        states = states,
     }
-    var json = JSON.stringify(dict)
-    var file = FileAccess.open(path, FileAccess.WRITE)
-    if not file:
-        return Error.CANT_OPEN
-    file.store_string(json)
-    return Error.OK
+    # from_native() keeps integers, vectors and colors intact (4.4+)
+    return _write_safely(get_path_of(slot), JSON.stringify(JSON.from_native(data), "\t"))
 
-func load_from_json(path: String) -> SaveData:
-    var file = FileAccess.open(path, FileAccess.READ)
-    if not file:
-        return null
-    var json_str = file.get_as_text()
-    var parse_result = JSON.parse_string(json_str)
-    if parse_result is Dictionary:
-        return _dict_to_save_data(parse_result as Dictionary)
-    return null
+func load_game(slot: int) -> Error:
+    var data := _read(get_path_of(slot))
+    if data.is_empty():
+        data = _read(get_path_of(slot) + ".bak")
+    if data.is_empty():
+        return ERR_FILE_CORRUPT
+    data = _migrate(data)
+
+    var error := get_tree().change_scene_to_file(data.scene)
+    if error != OK:
+        return error
+    await get_tree().scene_changed  # 4.5+
+    for path: String in data.states:
+        var node := get_node_or_null(path)
+        if node:
+            node.load_state(data.states[path])
+    return OK
+
+func delete_save(slot: int) -> void:
+    for path in [get_path_of(slot), get_path_of(slot) + ".bak"]:
+        if FileAccess.file_exists(path):
+            DirAccess.remove_absolute(path)
+
+## A crash or a full disk while writing must not destroy the old save.
+func _write_safely(path: String, text: String) -> Error:
+    var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+    if file == null:
+        return FileAccess.get_open_error()
+    if not file.store_string(text):
+        return ERR_FILE_CANT_WRITE
+    file.close()
+    if FileAccess.file_exists(path):
+        DirAccess.rename_absolute(path, path + ".bak")
+    return DirAccess.rename_absolute(path + ".tmp", path)
+
+func _read(path: String) -> Dictionary:
+    if not FileAccess.file_exists(path):
+        return {}
+    var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+    if parsed == null:
+        return {}
+    var data: Variant = JSON.to_native(parsed)
+    return data if data is Dictionary and data.has("version") else {}
 ```
+
+`load_game()` waits, so call it with `await`.
+
+Objects created during play (dropped items, spawned enemies) are not in the scene after loading. Save their scene path and position in a list of their own, and create them again.
 
 ## Versioning and Migration
 
-Handle save format changes across game updates:
+Raise `VERSION` whenever the format changes, and add one step. Old saves run through all the steps after theirs:
 
 ```gdscript
-func load() -> SaveData:
-    var raw = ResourceLoader.load(SAVE_PATH) as SaveData
-    if not raw:
-        return null
-
-    # Migrate older save formats to current version
-    while raw.save_version < SaveData.SAVE_VERSION:
-        raw = _migrate(raw, raw.save_version)
-
-    return raw
-
-func _migrate(data: SaveData, from_version: int) -> SaveData:
-    match from_version:
-        0:
-            # v0 → v1: add quest_flags field
-            data.quest_flags = {}
-            data.save_version = 1
-        _:
-            push_warning("SaveManager: Unknown migration from v%d" % from_version)
+func _migrate(data: Dictionary) -> Dictionary:
+    if data.version < 2:
+        # Version 2 renamed "hp" to "health"
+        for state: Dictionary in data.states.values():
+            if state.has("hp"):
+                state.health = state.hp
+                state.erase("hp")
+        data.version = 2
     return data
 ```
 
-## Corruption Recovery
+Keep a few real saves of every released version, and load them in a test.
 
-Protect against corrupted save files:
-
-```gdscript
-func load_safe() -> SaveData:
-    var data = load()
-    if data and _validate(data):
-        return data
-
-    # Try backup
-    if FileAccess.file_exists(SAVE_PATH + ".bak"):
-        push_warning("SaveManager: Primary save corrupted, loading backup")
-        var temp = SAVE_PATH
-        OS.move_to_trash(SAVE_PATH)  # Move corrupted file
-        DirAccess.copy_absolute(SAVE_PATH + ".bak", SAVE_PATH)
-        return load()
-
-    push_error("SaveManager: No valid save found")
-    return null
-
-func _validate(data: SaveData) -> bool:
-    if not data:
-        return false
-    if data.save_version < 1:
-        return false
-    # Add more validation checks
-    return true
-
-# Create backup on successful save
-func save_with_backup(data: SaveData) -> Error:
-    # Backup current save
-    if FileAccess.file_exists(SAVE_PATH):
-        DirAccess.copy_absolute(SAVE_PATH, SAVE_PATH + ".bak")
-    return save(data)
-```
-
-## Cloud Save Integration Pattern
-
-Abstract cloud provider behind an interface:
-
-```gdot
-class_name CloudSaveProvider extends RefCounted
-
-virtual func upload(data: String, key: String) -> bool:
-    return false
-
-virtual func download(key: String) -> String:
-    return ""
-
-virtual func delete(key: String) -> bool:
-    return false
-
-# Usage: implement concrete providers
-# class_name GooglePlaySaveProvider extends CloudSaveProvider
-# class_name AppleCloudSaveProvider extends CloudSaveProvider
-```
-
-## Auto-Save Strategies
+## Binary Saves
 
 ```gdscript
-class_name AutoSaver extends Node
+func write_binary(path: String, data: Dictionary) -> Error:
+    var file := FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+    if file == null:
+        return FileAccess.get_open_error()
+    file.store_var(data)  # Never with full_objects = true
+    return OK
 
-@export var interval_seconds: float = 30.0
-var _timer: Timer
-var _save_manager: SaveManager
+func read_binary(path: String) -> Dictionary:
+    var file := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+    if file == null:
+        return {}
+    var data: Variant = file.get_var()
+    return data if data is Dictionary else {}
+```
+
+`FileAccess.open_encrypted_with_pass()` keeps honest players from editing. The password is in your game, so it stops nobody else.
+
+## Settings
+
+```gdscript
+const SETTINGS := "user://settings.cfg"
+
+func save_volume(volume: float) -> void:
+    var config := ConfigFile.new()
+    config.load(SETTINGS)  # Keep the other values. Fails harmlessly the first time
+    config.set_value("audio", "volume", volume)
+    config.save(SETTINGS)
+
+func load_volume() -> float:
+    var config := ConfigFile.new()
+    config.load(SETTINGS)
+    return config.get_value("audio", "volume", 1.0)
+```
+
+## Save Slots with a Picture
+
+```gdscript
+func save_thumbnail(slot: int) -> void:
+    await RenderingServer.frame_post_draw
+    var image := get_viewport().get_texture().get_image()
+    image.resize(320, 180)
+    image.save_webp("user://save_%d.webp" % slot, true)
+
+func load_thumbnail(slot: int) -> Texture2D:
+    var image := Image.load_from_file("user://save_%d.webp" % slot)
+    return ImageTexture.create_from_image(image) if image else null
+```
+
+## Auto-Save
+
+```gdscript
+extends Node
 
 func _ready() -> void:
-    _timer = Timer.new()
-    _timer.wait_time = interval_seconds
-    _timer.timeout.connect(_on_auto_save)
-    add_child(_timer)
-    _timer.start()
+    var timer := Timer.new()
+    timer.wait_time = 60.0
+    timer.autostart = true
+    timer.timeout.connect(_auto_save)
+    add_child(timer)
 
-func _on_auto_save() -> void:
-    var data = _build_save_data()
-    _save_manager.save(data)
+func _auto_save() -> void:
+    if SaveManager.save_game(0) != OK:
+        push_warning("Auto-save failed")
+
+func _notification(what: int) -> void:
+    # Phones may end the game at any time after this
+    if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+        _auto_save()
 ```
 
-## Godot 4.7 Save Notes
+Saving at checkpoints is better than a timer in games where the player can be in a hopeless position.
 
-- **ResourceSaver** supports `ResourceSaver.FLAG_COMPRESS` for smaller save files
-- **ConfigFile** — Use for settings/preferences (separate from game saves)
+## Cloud Saves
+
+- **Steam**: Auto-Cloud syncs files under `user://` without code. Set the paths in Steamworks
+- **Others**: define one interface and implement it per service
+
+```gdscript
+@abstract class_name CloudSaves extends RefCounted  # 4.5+
+
+@abstract func upload(slot: int, data: PackedByteArray) -> Error
+@abstract func download(slot: int) -> PackedByteArray
+```
+
+When local and cloud saves differ, show both with date and playtime, and let the player choose.
+
+## Version Notes
+
+- **4.8**: text resources (`.tres`) write each property of a nested object on its own line, so version control shows smaller changes. The first save of an old file rewrites more of it.
+- **4.8**: `ResourceLoader.get_resource_type(path)` tells the type of a file without loading it.
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
-When the MCP bridge is running (Phase 2), these tools can inspect and modify your project live:
+When the MCP bridge is running, these tools can help test saving and loading:
 
 - **`script_read`** / **`script_edit`** — Read and modify save system scripts
-- **`project_info`** — Check user:// directory paths for save location debugging
+- **`project_settings_read`** — Check the project name, which decides where `user://` is
 
 > **Note:** MCP tools require the Godot editor to be running with the MCP plugin enabled. Skills work independently without the bridge.
 
 ## References
 
-- [Resource Save Patterns](references/resource-saves.md)
-- [Save Migration Strategies](references/save-migration.md)
-- [Cloud Save Integration](references/cloud-saves.md)
+- [Saving games](https://docs.godotengine.org/en/stable/tutorials/io/saving_games.html)
+- [File paths in Godot projects](https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html)
+- [JSON](https://docs.godotengine.org/en/stable/classes/class_json.html)

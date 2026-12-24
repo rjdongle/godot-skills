@@ -1,6 +1,6 @@
 ---
 name: godot-performance
-description: "Performance optimization for Godot 4.x: profiling workflow (built-in profiler, CPU/GPU usage), memory management with ResourceCache and instance pooling, instancing optimization with packed scenes and LOD, render passes, draw calls, mobile-specific optimizations, Perfetto tracing, and nearest-neighbor viewport scaling. Use when debugging performance, optimizing games, or targeting low-end hardware."
+description: "Performance optimization for Godot 4.x: measuring with the profiler and Perfetto, draw calls, LOD, occlusion, instancing with MultiMesh, pooling, threads, memory, texture streaming (4.8), mobile settings and resolution scaling. Use when a Godot game is slow or stutters, or must run on low-end hardware."
 license: MIT
 compatibility:
   - godot-4.0
@@ -11,6 +11,7 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
@@ -26,304 +27,254 @@ metadata:
 
 # Performance Optimization for Godot 4.x
 
-Systematic approach to profiling, optimizing, and debugging performance in Godot 4.x.
+Measure, find the one thing that costs the most, change it, measure again.
 
 ## Profiling Workflow
 
-### Built-in Profiler
-
-Access the profiler via Debug > Start Profiling or press Ctrl+Shift+P.
+1. **Set a budget**: 16.6 ms per frame for 60 FPS, 11.1 ms for 90 FPS in VR
+2. **Turn off V-Sync** while measuring, or everything looks like 16.6 ms
+3. **CPU or GPU?** Lower the resolution. Faster means the GPU is the limit; no change means the CPU is
+4. **CPU**: Debugger > Profiler for scripts. **GPU**: Debugger > Visual Profiler
+5. Confirm on the weakest target device, in a release export. Numbers from the editor are only good for comparing
 
 ```gdscript
-# Enable profiling in your project settings:
-# Project Settings > Debug > Profile Every Frame = true
-
-# Use time measure for specific code sections
-var start_time = Time.get_ticks_usec()
-# ... expensive operation ...
-var elapsed = Time.get_ticks_usec() - start_time
-print("Operation took: ", elapsed, " us")
+func measure(work: Callable) -> void:
+    var start := Time.get_ticks_usec()
+    work.call()
+    print("Took %d us" % (Time.get_ticks_usec() - start))
 ```
 
-### CPU/GPU Usage Monitoring
+### Monitors
 
 ```gdscript
-# Display FPS and frame time in debug overlay
-# Project Settings > Debug > Show FPS = true
-
-# Monitor specific metrics
-func get_performance_stats():
-    var stats = {
-        fps: Performance.get_monitor(Performance.TIME_FPS),
-        frame_time: Performance.get_monitor(Performance.TIME_FRAME_DURATION),
-        draw_calls: Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
-        active_objects: Performance.get_monitor(Performance.OBJECT_COUNT),
-        mem_alloc: Performance.get_monitor(Performance.MEMORY_STATIC),
-        mem_pool: Performance.get_monitor(Performance.MEMORY_STATIC_SPECIALIZATION)
+func get_performance_stats() -> Dictionary:
+    return {
+        fps = Performance.get_monitor(Performance.TIME_FPS),
+        process_ms = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+        physics_ms = Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+        draw_calls = Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+        triangles = Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+        video_memory_mb = Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+        streamed_textures_mb = Performance.get_monitor(Performance.RENDER_STREAMING_TEXTURE_MEM_USED) / 1048576.0,  # 4.8+
+        nodes = Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+        orphans = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT),
     }
-    return stats
 ```
 
-### Profiling Checklist
+`MEMORY_STATIC` is always 0 in release exports.
 
-1. **Start with a clean build** — Profile the exported release build, not the debug version
-2. **Enable all profiler categories** — CPU, GPU, Physics, Rendering, Audio
-3. **Record a representative gameplay segment** — 30-60 seconds of typical play
-4. **Identify hotspots** — Look for functions consuming >5% of frame time
-5. **Profile before and after changes** — Measure impact of each optimization
+### Perfetto on Android (4.7+)
 
-## Memory Management
+Every stable release offers Android export templates with Perfetto tracing: `Godot_v4.8-stable_android_release.perfetto.apk`, or `..._android_source.perfetto.zip` for Gradle builds. Set one as custom template in the export preset, record with `adb shell perfetto`, and open the trace at https://ui.perfetto.dev. Godot has no command line option for it.
 
-### ResourceCache Pattern
+## Scripts
 
-Preload and cache frequently-used resources.
+- **Type everything.** Typed GDScript runs faster because the engine skips lookups at runtime
+- `set_process(false)` for nodes with nothing to do. A signal or a `Timer` beats checking every frame
+- Spread work: update a tenth of the enemies per frame
+- `match`, `Dictionary` and `StringName` are fast; building strings every frame is not
+- Long calculations go to `WorkerThreadPool`. The scene tree must only be touched from the main thread
 
 ```gdscript
-class_name ResourceCache extends Node
-
-static var _cache := {}
-
-static func preload_resource(path: String) -> Variant:
-    if not _cache.has(path):
-        var res = load(path)
-        if res:
-            _cache[path] = res
-        else:
-            push_warning("Failed to load resource: " + path)
-    return _cache[path]
-
-static func get_scene(path: String) -> PackedScene:
-    return preload_resource(path) as PackedScene
-
-# Usage
-var bullet_scene = ResourceCache.get_scene("res://scenes/entities/bullet.tscn")
-var bullet = bullet_scene.instantiate()
+func generate_chunk(position_in_world: Vector2i) -> void:
+    WorkerThreadPool.add_task(func() -> void:
+        var mesh := build_mesh(position_in_world)  # No nodes in here
+        add_chunk.call_deferred(mesh))
 ```
 
-### Instance Pooling Pattern
-
-Reuse objects instead of creating/destroying them.
+### Loading Without a Hitch
 
 ```gdscript
-class_name ObjectPool<T> extends Node where T is RefCounted
+const PATH := "res://levels/level_2.tscn"
 
-@export var pool_size: int = 20
-var _pool: Array[T] = []
-var _active: Array[T] = []
+func _ready() -> void:
+    ResourceLoader.load_threaded_request(PATH)
 
-func _ready():
-    for i in range(pool_size):
-        var instance = create_instance()
-        instance.set_process_mode(PROCESS_MODE_ALWAYS)
-        add_child(instance as Node)
-        _pool.append(instance as T)
-
-func get_free() -> T:
-    if _pool.size() > 0:
-        var obj = _pool.pop_back()
-        obj.set_active(true)
-        _active.append(obj)
-        return obj
-    return null
-
-func release(obj: T) -> void:
-    obj.set_active(false)
-    _active.erase(obj)
-    _pool.append(obj)
+func _process(_delta: float) -> void:
+    var progress := []
+    match ResourceLoader.load_threaded_get_status(PATH, progress):
+        ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+            $ProgressBar.value = progress[0] * 100.0
+        ResourceLoader.THREAD_LOAD_LOADED:
+            set_process(false)
+            get_tree().change_scene_to_packed(ResourceLoader.load_threaded_get(PATH))
+        _:
+            set_process(false)
+            push_error("Could not load " + PATH)
 ```
-## Instancing Optimization
 
-### Packed Scene Best Practices
+`load()` already caches: the second call is cheap for as long as something still uses the resource. No cache of your own is needed, only a variable that keeps it.
+
+### Object Pool
+
+For things that appear many times per second. Measure first: creating a small scene is often fast enough.
 
 ```gdscript
-# preload() for always-needed scenes (compile-time)
-const BulletScene = preload("res://scenes/entities/bullet.tscn")
+class_name ScenePool extends Node
 
-func spawn_bullet():
-    var bullet = BulletScene.instantiate()
-    add_child(bullet)
+@export var scene: PackedScene
+@export var size: int = 32
+var _free: Array[Node] = []
 
-# load() for conditional scenes (runtime)
-func load_level(level_name: String):
-    var path = "res://levels/" + level_name + ".tscn"
-    var scene = load(path)  # Cached by Godot internally
-    if scene:
-        current_level = scene.instantiate()
-        add_child(current_level)
+func _ready() -> void:
+    for i in size:
+        _put_away(_create())
+
+func take() -> Node:
+    var node: Node = _free.pop_back() if not _free.is_empty() else _create()
+    node.process_mode = Node.PROCESS_MODE_INHERIT
+    node.show()
+    return node
+
+func give_back(node: Node) -> void:
+    _put_away.call_deferred(node)  # Safe inside physics callbacks
+
+func _create() -> Node:
+    var node := scene.instantiate()
+    add_child(node)
+    return node
+
+func _put_away(node: Node) -> void:
+    node.hide()
+    node.process_mode = Node.PROCESS_MODE_DISABLED  # Also takes bodies out of the physics space
+    _free.append(node)
 ```
 
-### Level of Detail (LOD)
+### Physics Queries (4.8)
 
-Use LOD to reduce rendering cost for distant objects.
+`intersect_ray()` builds a dictionary per call. `intersect_ray_into()` fills an object that you keep, which the release notes put at over ten times faster in some cases:
 
 ```gdscript
-class_name LODObject extends Node3D
+var _query := PhysicsRayQueryParameters3D.new()
+var _hit := PhysicsIntersectRayResult3D.new()
 
-@export var lod_distances: PackedFloat32Array = [10.0, 30.0, 60.0]
-@onready var lod_nodes = [$HighDetail, $MediumDetail, $LowDetail]
-
-func _process():
-    var dist = global_position.distance_to(get_viewport().get_camera3D().global_position)
-    for i in range(lod_nodes.size()):
-        lod_nodes[i].visible = dist < lod_distances[i]
+func _physics_process(_delta: float) -> void:
+    var space := get_world_3d().direct_space_state
+    for enemy: Node3D in get_tree().get_nodes_in_group("enemies"):
+        _query.from = enemy.global_position
+        _query.to = global_position
+        if space.intersect_ray_into(_query, _hit) and _hit.collider == self:
+            enemy.see_player()
 ```
 
-### Instanced Rendering
+Read `_hit` only when the call returned `true`: a miss leaves the old values in it.
 
-Use `MultiMeshInstance2D/3D` for many similar objects.
+## 3D Rendering
+
+### Fewer Things
+
+- **Automatic mesh LOD** is made on import. Tune it with `lod_bias` per object
+- **Visibility ranges** swap or hide whole objects by distance, without a script:
 
 ```gdscript
-# Draw 1000 identical trees with a single draw call
-var mesh = preload("res://models/tree.tscn")
-var multi_mesh = MultiMesh.new()
-multi_mesh.mesh = mesh.resource
-multi_mesh.transform_format = MultiMesh.TRANSFORM_3D
-multi_mesh.instance_count = 1000
-
-for i in range(1000):
-    var x = randf() * 200 - 100
-    var z = randf() * 200 - 100
-    multi_mesh.set_instance_transform(i, Transform3D(Basis(), Vector3(x, 0, z)))
-
-$MultiMeshInstance3D.multi_mesh = multi_mesh
+func set_up_lod(detailed: GeometryInstance3D, simple: GeometryInstance3D) -> void:
+    detailed.visibility_range_end = 30.0
+    detailed.visibility_range_end_margin = 2.0
+    simple.visibility_range_begin = 30.0
+    simple.visibility_range_end = 150.0
 ```
-## Render Passes and Draw Calls
 
-### Minimizing Draw Calls
+- **Occlusion culling** for indoor and city levels: turn on `rendering/occlusion_culling/use_occlusion_culling`, add an `OccluderInstance3D` and bake it
+
+### MultiMesh
+
+One draw call for thousands of copies:
 
 ```gdscript
-# BAD: Many small sprites (many draw calls)
-for i in range(100):
-    var sprite = Sprite2D.new()
-    sprite.texture = grass_texture
-    add_child(sprite)
-
-# GOOD: Use TileMap or MultiMesh (single draw call)
-# TileMap handles batching automatically
-# Or use a custom mesh with instanced rendering
+func plant_trees(tree_mesh: Mesh, count: int) -> void:
+    var multimesh := MultiMesh.new()
+    multimesh.transform_format = MultiMesh.TRANSFORM_3D  # Before instance_count
+    multimesh.mesh = tree_mesh
+    multimesh.instance_count = count
+    for i in count:
+        var at := Vector3(randf_range(-100, 100), 0, randf_range(-100, 100))
+        multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY, at))
+    $MultiMeshInstance3D.multimesh = multimesh
 ```
 
-### Render Pass Optimization
+It is culled as a whole, so make one per area of the map.
 
-- **Forward+** renderer: Better for many lights, use for 3D games
-- **Mobile** renderer: Fewer passes, better for low-end devices
-- **Stencil shadows**: Use shadow maps instead of volumetric shadows when possible
-- **LightmapGI**: Bake static lighting to avoid real-time shadows
+### Light
+
+- Every light with shadows draws the scene again. Give shadows to few lights, and set `shadow_enabled = false` on the rest
+- Bake static light with `LightmapGI`. Since 4.8 it can approximate highlights (`specular_intensity`)
+- `AreaLight3D` (4.7+) is expensive. In Forward+, one of them in view costs GPU time on *all* objects
+- Contact shadows (4.8, Forward+ only) let foliage and debris have shadows with **Cast Shadow** off
+
+### Texture Streaming (4.8, experimental)
+
+Keeps only the needed mipmaps in video memory. For large 3D scenes that run out of VRAM; everything else gains nothing.
+
+1. Turn on `rendering/textures/streaming/enabled` and restart
+2. Select large 3D textures, set **Import > Importer** to **Texture2D Streamed**, reimport
+3. Tune with the **Textures** button in the 3D viewport
 
 ```gdscript
-# Set renderer in Project Settings > Rendering > Renderer
-# Forward Plus: Better quality, higher cost
-# Mobile: Optimized for low-end hardware
+func set_texture_quality(low: bool) -> void:
+    TextureStreaming.min_lod_override = 1 if low else 0  # 1 is half resolution
+    TextureStreaming.memory_budget_mb_override = 256 if low else 1024
 ```
-## Mobile-Specific Optimizations
 
-### Texture Compression
+Forward+ and Mobile only. Never for 2D or UI textures: they send no feedback and stay blurry.
+
+### Resolution
 
 ```gdscript
-# Project Settings > Export > Android/iOS
-# Set texture format:
-# - ASTC: Best quality/size ratio (modern devices)
-# - ETC2: Fallback for older Android devices
-# - DXT: Desktop only
-# Use compressed textures in the editor:
-# Texture > Compressed = True
+func set_render_scale(scale: float) -> void:
+    get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2  # Forward+ only
+    get_viewport().scaling_3d_scale = scale  # 0.67 is a good start. The UI stays sharp
 ```
 
-### Mobile Rendering Tips
+`SCALING_3D_MODE_NEAREST` (4.7+) gives 3D a pixelated look.
 
-- Use **Mobile renderer** instead of Forward+ for Android/iOS
-- Limit active lights per object (use light masks)
-- Bake static lighting with LightmapGI
-- Use smaller shadow map sizes (512x512 or 256x256)
-- Disable post-processing effects when not needed
-- Use `CanvasGroup` to batch UI rendering
-- Set `texture_filter` to `TEXTURE_FILTER_NEAREST` for pixel art
+### Stutter the First Time Something Appears
 
-### CPU Optimization for Mobile
+That is pipeline compilation. Godot prepares most pipelines while loading, if the mesh is in the scene at that time. Watch the **Pipeline Compilations** monitors: `DRAW` should stay at 0 during play.
 
-- Avoid `_get_node()` in _process — use `@onready` instead
-- Minimize `_instantiate()` calls — use object pooling
-- Use `NavigationServer3D` for pathfinding (avoids scene tree overhead)
-- Batch physics queries instead of individual raycasts
-- Use `PhysicsServer3D` directly for bulk operations
+## 2D Rendering
 
-## Godot 4.7 Performance Features
+- Sprites with the same texture and material batch together: use atlases
+- `TileMapLayer` draws in chunks, use it for large maps
+- Transparent sprites on top of each other cost fill rate, above all on phones
+- Pixel art: `display/window/stretch/mode = "viewport"`, `scale_mode = "integer"`, and **Default Texture Filter** on Nearest
 
-### Perfetto Tracing for Android (Godot 4.7)
+## Mobile
 
-Perfetto provides detailed profiling data for Android builds.
+- **Mobile** renderer, or **Compatibility** for old devices
+- Turn on `rendering/textures/vram_compression/import_etc2_astc`. Since 4.8, `Image.compress()` takes a profile instead of an ASTC format, and ASTC 6x6 is available
+- Few real-time shadows and a smaller shadow atlas. SSR, SSAO and volumetric fog do not exist in the Mobile renderer
+- Test for 15 minutes: phones slow down when they get hot
+- `OS.low_processor_usage_mode = true` in menu-only apps saves battery
 
-```gdscript
-# Enable in Project Settings > Debug
-# Perfetto tracing captures:
-# - Frame timing breakdown
-# - GC pauses
-# - Thread scheduling
-# - GPU command queue
+## Checklist Before Release
 
-# After export, run:
-# godot --perfetto-trace output.perfetto
-# Then open in https://ui.perfetto.dev/
-```
+- [ ] Profiled on the weakest target device, in a release export
+- [ ] Largest cost of script, physics and GPU known and accepted
+- [ ] No growing node or orphan count over 10 minutes
+- [ ] Textures VRAM-compressed, sizes fit their use
+- [ ] No pipeline compilations during play
+- [ ] Levels load in the background
 
-### Nearest-Neighbor Viewport Scaling (Godot 4.7)
+## Version Notes
 
-Pixel-perfect scaling for retro-style games.
+- **4.8**: removing many children is far faster: 6 times at 1,000, over 200 times at 16,000 nodes according to the release notes
+- **4.8**: `AnimationPlayer.clear_cache_on_stop = false` makes animations cheaper that start and stop often
+- **4.8**: severe slowdown with 8,000 Hz mice on Windows fixed
 
-```gdscript
-# Project Settings > Display > Window > Stretch Mode
-stretch_mode = CanvasGroup.STRETCH_MODE_SCALE
-stretch_aspect = CanvasGroup.STRETCH_ASPECT_KEEP
-
-# Godot 4.7: Use nearest-neighbor scaling for crisp pixel art
-texture_filter = TextureFilter.NEAREST
-
-# Calculate integer scale factor
-func get_viewport_scale() -> int:
-    var target_width = 320  # Original game resolution
-    return max(1, int(DisplayServer.window_get_size().x / target_width))
-```
-## Performance Checklist
-
-### Before Release
-
-- [ ] Profile the release build (not debug)
-- [ ] Check FPS stays above 30 (60 ideal) on target hardware
-- [ ] Verify memory usage stays within device limits
-- [ ] Test on lowest-spec target device
-- [ ] Check for GC spikes (>1ms pauses)
-- [ ] Verify texture compression is enabled
-- [ ] Reduce draw calls with instancing
-- [ ] Use lightmaps for static scenes
-- [ ] Implement object pooling for frequently spawned entities
-
-### Runtime Monitoring
-
-```gdscript
-# Add to debug HUD
-class_name PerfHUD extends CanvasLayer
-
-@onready var fps_label = $FPSLabel
-@onready var mem_label = $MemLabel
-
-func _process(delta):
-    fps_label.text = "FPS: " + str(Performance.get_monitor(Performance.TIME_FPS))
-    mem_label.text = "Mem: " + str(Performance.get_monitor(Performance.MEMORY_STATIC) / 1024 / 1024) + " MB"
-```
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
-When the MCP bridge is running (Phase 2), these tools enhance performance debugging:
+When the MCP bridge is running, these tools can help find slow spots:
 
-- **`profiler_start`** — Start a profiling session from the editor
-- **`profiler_stop`** — Stop and display results
-- **`memory_stats`** — View current memory allocation breakdown
-- **`render_stats`** — Query draw calls, triangles, and active textures
-- **`perfetto_export`** — Export Perfetto trace for Android debugging
+- **`scene_run`** / **`scene_stop`** — Run a scene to measure it
+- **`debugger_output`** — Read numbers that your script prints
+- **`project_settings_read`** — Check renderer, shadow and texture settings
 
 > **Note:** MCP tools require the Godot editor to be running with the MCP plugin enabled. Skills work independently without the bridge.
 
 ## References
 
-- [Profiler Documentation](references/profiler-guide.md)
-- [Memory Management Patterns](references/memory-patterns.md)
-- [Mobile Optimization Checklist](references/mobile-checklist.md)
+- [General optimization tips](https://docs.godotengine.org/en/stable/tutorials/performance/general_optimization.html)
+- [Optimizing 3D performance](https://docs.godotengine.org/en/stable/tutorials/performance/optimizing_3d_performance.html)
+- [Texture streaming](https://docs.godotengine.org/en/stable/tutorials/rendering/texture_streaming.html)
+- [Reducing stutter from pipeline compilations](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html)
+- [Perfetto](https://docs.godotengine.org/en/stable/engine_details/development/profiling/perfetto.html)
