@@ -10,6 +10,7 @@ var skeleton: Skeleton3D
 var points: PackedVector3Array = [] ## Triangle corners in rest space.
 var bones: PackedInt32Array = [] ## Main bone of each triangle in [member points].
 var _mesh := TriangleMesh.new()
+var _pivot := -1
 
 
 ## Only triangles that mainly follow [param bone_names] are kept, so rays toward the back
@@ -55,6 +56,54 @@ func project_palm(from: Vector3, direction: Vector3, patch := 0.03) -> Dictionar
 		return {}
 	depths.sort()
 	return { "position": from + direction * depths[depths.size() / 2], "normal": normal.normalized() }
+
+
+## How far the surface reaches along [param direction], measured from the skeleton origin
+## between two heights. For example extent(1.0, 1.3, Vector3.BACK) is how deep the chest is
+## in front. Rest space; multiply by the skeleton's scale for metres.
+func extent(low: float, high: float, direction: Vector3) -> float:
+	var farthest := -INF
+	for i in range(0, points.size(), 3):
+		var middle := (points[i] + points[i + 1] + points[i + 2]) / 3.0
+		if middle.y >= low and middle.y <= high:
+			for k in 3:
+				farthest = maxf(farthest, points[i + k].dot(direction))
+	return farthest if farthest > -INF else 0.0
+
+
+## Average radius of a limb segment: how far the skin is from the line between two bones,
+## around [param along] (0 at the first bone, 1 at the second). Rest space.
+func thickness(from_bone: String, to_bone: String, along := 0.5) -> float:
+	var from := skeleton.get_bone_global_rest(skeleton.find_bone(from_bone)).origin
+	var line := skeleton.get_bone_global_rest(skeleton.find_bone(to_bone)).origin - from
+	var total := 0.0
+	var count := 0
+	for point in points:
+		var t := (point - from).dot(line) / line.length_squared()
+		if absf(t - along) < 0.15:
+			total += point.distance_to(from + line * t)
+			count += 1
+	return total / count if count > 0 else 0.0
+
+
+## Signed distance in metres from a world point to the torso, measured level and outward from
+## the body's axis: negative is inside. INF above or below the torso. Uses the current pose,
+## so call it where animated poses are readable. The chest bone stands for the whole torso.
+func clearance(world_point: Vector3) -> float:
+	if _pivot < 0:
+		for bone_name: String in ["Chest", "Spine", "Hips"]:
+			_pivot = skeleton.find_bone(bone_name) if _pivot < 0 else _pivot
+	var to_world := skeleton.global_transform * skeleton.get_bone_global_pose(_pivot) \
+			* skeleton.get_bone_global_rest(_pivot).affine_inverse()
+	var point := to_world.affine_inverse() * world_point
+	var axis := Vector3(0.0, point.y, skeleton.get_bone_global_rest(_pivot).origin.z)
+	var outward := point - axis
+	if outward.is_zero_approx():
+		return -1.0
+	var hit := project(axis + outward.normalized() * 2.0, -outward)
+	if hit.is_empty():
+		return INF
+	return (outward.length() - axis.distance_to(hit.position)) * to_world.basis.get_scale().x
 
 
 func _add_mesh(instance: MeshInstance3D, keep: Dictionary) -> void:

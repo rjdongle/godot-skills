@@ -117,6 +117,23 @@ static func create_arm(skel: Skeleton3D, side: String, palm_thickness := 0.015) 
 	return limb
 
 
+## The skeleton's arm, created on first use and shared after that. Humanoid bone names.
+## Only one contact may drive it at a time.
+static func arm_of(skel: Skeleton3D, side: String) -> IKLimb3D:
+	var key := "ik_arm_" + side
+	if not skel.has_meta(key):
+		skel.set_meta(key, create_arm(skel, side))
+	return skel.get_meta(key)
+
+
+## Same for a leg. Its palm frame is the foot bone itself.
+static func leg_of(skel: Skeleton3D, side: String) -> IKLimb3D:
+	var key := "ik_leg_" + side
+	if not skel.has_meta(key):
+		skel.set_meta(key, create(skel, side + "UpperLeg", side + "LowerLeg", side + "Foot", Vector3.BACK))
+	return skel.get_meta(key)
+
+
 func set_influence(value: float) -> void:
 	influence = clampf(value, 0.0, 1.0)
 	for modifier: SkeletonModifier3D in [ik, orient]:
@@ -151,11 +168,46 @@ func stretch() -> float:
 	return shoulder_position().distance_to(target.global_position) / (length_at_rest() * world_scale())
 
 
+## Shoulder, elbow and wrist in world space as they will be after this frame's solve, so
+## another character can hold this limb without waiting for the solved pose. Set the goal,
+## pole and influence first. Exact at influence 0 and 1, close in between.
+func joints() -> PackedVector3Array:
+	var shoulder := shoulder_position()
+	var elbow := animated_bone(skeleton, middle_bone).origin
+	var wrist := animated_bone(skeleton, end_bone).origin
+	if influence <= 0.0:
+		return [shoulder, elbow, wrist]
+	var size := lengths() * world_scale()
+	var goal := target.global_position
+	var solved_elbow := bend(shoulder, goal, size.x, size.y, pole.global_position - shoulder)
+	var solved_wrist := solved_elbow + (goal - solved_elbow).normalized() * size.y
+	if influence < 1.0:
+		var upper := (elbow - shoulder).normalized().slerp((solved_elbow - shoulder).normalized(), influence)
+		var lower := (wrist - elbow).normalized().slerp((solved_wrist - solved_elbow).normalized(), influence)
+		solved_elbow = shoulder + upper * size.x
+		solved_wrist = solved_elbow + lower * size.y
+	return [shoulder, solved_elbow, solved_wrist]
+
+
+## Where the middle joint goes for a two-segment chain from [param from] to [param to].
+## [param toward] is the direction it bends in.
+static func bend(from: Vector3, to: Vector3, upper: float, lower: float, toward: Vector3) -> Vector3:
+	var reach := clampf(from.distance_to(to), absf(upper - lower) + 0.0001, upper + lower)
+	var axis := from.direction_to(to)
+	var along := (upper * upper - lower * lower + reach * reach) / (2.0 * reach)
+	var side := (toward - axis * toward.dot(axis)).normalized()
+	return from + axis * along + side * sqrt(maxf(upper * upper - along * along, 0.0))
+
+
+## Upper and lower segment, in skeleton units.
+func lengths() -> Vector2:
+	var middle := skeleton.get_bone_global_rest(middle_bone).origin
+	return Vector2(middle.distance_to(skeleton.get_bone_global_rest(root_bone).origin),
+			middle.distance_to(skeleton.get_bone_global_rest(end_bone).origin))
+
+
 func length_at_rest() -> float:
-	var a := skeleton.get_bone_global_rest(root_bone).origin
-	var b := skeleton.get_bone_global_rest(middle_bone).origin
-	var c := skeleton.get_bone_global_rest(end_bone).origin
-	return a.distance_to(b) + b.distance_to(c)
+	return lengths().x + lengths().y
 
 
 func is_left() -> bool:

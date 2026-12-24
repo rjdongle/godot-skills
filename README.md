@@ -36,7 +36,7 @@ pi install ./path/to/godot-skills -l
 | **godot-47-migration** | Step-by-step migration from Godot 4.x to 4.7: HDR, Steam Frame, AreaLight3D, VirtualJoystick, tween_await(), Perfetto tracing |
 | **godot-physics** | Physics systems: collision layers/masks, rigid body dynamics, character controllers (CharacterBody2D/3D), area triggers, physics interpolation |
 | **godot-animation** | Animation systems: AnimationPlayer vs AnimationTree, state machines, blend spaces (1D/2D/directional), root motion, tween_await() |
-| **godot-inverse-kinematics** | IK for any rig in 3D and 2D, Godot 4.6+ (tested on 4.8): solver choice, foot placement, reaching, aiming, legged creatures, tails, character contact, silent-failure checks |
+| **godot-inverse-kinematics** | IK for any rig in 3D and 2D, Godot 4.6+ (tested on 4.8): solver choice, foot placement, reaching, aiming, legged creatures, tails, two-character contact (hug, sparring, dancing, carrying, wrestling), silent-failure checks |
 | **godot-ui** | UI systems: Control hierarchy, containers and layout modes, themes, RichTextLabel, PopupMenu search, control offset transforms (4.7) |
 | **godot-performance** | Performance optimization: profiling workflow, memory management, instancing/LOD, draw calls, mobile optimization, Perfetto tracing |
 | **godot-networking** | Networking and multiplayer: RPC system, authority models, replication patterns (rpc/rset/rset_group), lag compensation, Steam Frame |

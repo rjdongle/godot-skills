@@ -1,11 +1,18 @@
 ---
 name: character-contact
-description: How two-character contact works in Godot IK, with hug, skin placement and multiplayer recipes.
+description: How two-character contact works in Godot IK. Shared rules and parts, handshake, hug, skin placement, multiplayer.
 ---
 
 # Character Contact
 
-Two characters touching is the hardest common IK case: two skeletons must agree on one point. Read this for handshakes, high-fives, a hand on a shoulder and hugs.
+Two characters touching is the hardest common IK case: two skeletons must agree on one point. Read this for handshakes, high-fives, a hand on a shoulder and hugs, and before any of the modules built on it:
+
+| Module | Read | Asset |
+|--------|------|-------|
+| Blocks, parries, wrist grabs | [sparring.md](sparring.md) | none beyond the two below |
+| Closed dance hold, underarm turn | [partner-dancing.md](partner-dancing.md) | `dance_hold_3d.gd` |
+| Walking support, piggyback, carrying in both arms | [carrying-and-support.md](carrying-and-support.md) | `carry_hold_3d.gd` |
+| Tie-up, body lock, double-leg takedown, pin | [wrestling.md](wrestling.md) | `wrestling_hold_3d.gd` |
 
 ## Quick start (3D)
 
@@ -48,7 +55,7 @@ func hug(character_b: Node3D, hair: Array[MeshInstance3D]) -> void:
     hug_contact.begin(0.6)
 ```
 
-Create each limb **once per character** and reuse it. Every call adds modifier nodes.
+Create each limb **once per character** and reuse it. Every `create()` adds modifier nodes. `IKLimb3D.arm_of(skeleton, "Left")` and `leg_of()` do that for you: they return the same limb each time. Only one contact may drive a limb at a time.
 
 ### Rules that make contact work
 
@@ -76,6 +83,39 @@ contact.begin()
 ```
 
 Set `flip` so the IK elbow bends the same way as the animation. Mirrored characters (`scale.x = -1`) work and use the same `flip` value.
+
+## Build your own contact (3D)
+
+A contact is a list of parts. Each `add_*()` call returns a `Part`, and its `amount` (0 to 1) can be tweened while the rest holds.
+
+| Call | Does |
+|------|------|
+| `add_palm_meet(a, b, style)` | Handshake or high-five |
+| `add_meet(a, b, frame)` | Two palms on a frame you compute |
+| `add_touch()`, `add_skin_touch()` | Palm on the other body. The second finds the skin with a ray |
+| `add_grip(limb, held, along)` | Hand round the other character's arm or leg. Follows it even when IK moves it |
+| `add_block(limb, strike)` | Forearm or shin against a limb |
+| `add_goal(limb, frame)` | Any goal you can compute each frame |
+| `add_plant(limb)` | Keeps a foot where it stood when the contact began |
+| `add_posture(skeleton, bone, rotation, offset)` | Leans or lowers a body before the hands are solved |
+| `add_ride(rider, carrier, bone, place)` | Moves a whole character with the other one |
+
+```gdscript
+# Steady someone by the elbow, then slide the hand up to the shoulder.
+func steady(contact: CharacterContact3D, helper: Skeleton3D, other: Skeleton3D) -> void:
+    var hand := IKLimb3D.arm_of(helper, "Right")
+    var at_elbow := contact.add_grip(hand, IKLimb3D.arm_of(other, "Left"), 1.0)
+    var at_shoulder := contact.add_grip(hand, IKLimb3D.arm_of(other, "Left"), 0.2)
+    at_shoulder.amount = 0.0
+    contact.begin(0.4)
+    await contact.reached
+    contact.fade(at_elbow, 0.0, 0.5)
+    contact.fade(at_shoulder, 1.0, 0.5) # Same limb, two parts: the hand travels.
+```
+
+- **Order matters for limbs only.** A part that holds a limb goes after the part that moves that limb. Two hands that hold each other's moving wrist are a loop: use `add_meet()`.
+- **Elbows.** Call `contact.fit(surfaces)` after adding the parts, with a `BodySurface3D` per body. It tries elbow directions and hand spots (within `slide`) and keeps the ones that clear both bodies. Set `part.pole` to choose by hand.
+- **Riding.** Switch off the rider's movement code and collision first. Two scripts that write one position fight each other.
 
 ## Frame order
 
