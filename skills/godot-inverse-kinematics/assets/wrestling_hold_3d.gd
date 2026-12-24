@@ -1,6 +1,6 @@
 class_name WrestlingHold3D
 extends CharacterContact3D
-## Sport wrestling between two characters: collar tie-up, body lock, double-leg takedown and
+## Sport wrestling between two characters: collar tie-up, body lock, single-leg takedown and
 ## cross-body pin. One node holds every stage; go_to() cross-fades between them, so hands,
 ## bodies and leans travel together. Requires ik_limb_3d.gd, character_contact_3d.gd and
 ## body_surface_3d.gd. Humanoid bone names, both models facing +Z. Godot 4.8.
@@ -17,12 +17,12 @@ signal stage_reached(stage: Stage)
 enum Stage {
 	TIE_UP, ## Collar tie: one hand behind the neck, one on the partner's arm. Symmetric.
 	BODY_LOCK, ## A's arms round B's waist, B's arms over A's shoulders.
-	SHOT, ## A drops under B's arms and takes both legs.
+	SHOT, ## A drops under B's arms and takes the near leg.
 	PIN, ## B on the back, A chest to chest across them.
 }
 
-@export var squeeze := 0.015 ## Metres the clothes may press together.
-@export var sidestep := 0.16 ## Sideways offset in the standing holds, so the heads pass each other.
+@export var squeeze := 0.005 ## Metres the clothes may press together.
+@export var sidestep := 0.13 ## Sideways offset in the standing holds, so the heads pass each other.
 
 var stage := Stage.TIE_UP
 var a: Skeleton3D
@@ -49,7 +49,10 @@ func setup(a_skeleton: Skeleton3D, a_root: Node3D, b_skeleton: Skeleton3D, b_roo
 	toward = toward.normalized() if toward.length() > 0.01 else a_root.global_basis.z.normalized()
 	_mat = Transform3D(Basis(Vector3.UP.cross(toward), Vector3.UP, toward),
 			a_root.global_position.lerp(b_root.global_position, 0.5))
-	var legs: Array[IKLimb3D] = [_leg(b, "Left"), _leg(b, "Right")]
+	for who: Skeleton3D in [a, b]:
+		BodySurface3D.measure_limbs([_arm(who, "Left"), _arm(who, "Right"),
+				_leg(who, "Left"), _leg(who, "Right")])
+	var legs: Array[IKLimb3D] = [_leg(b, "Left"), _leg(b, "Right"), _leg(a, "Left"), _leg(a, "Right")]
 	_tie_up()
 	_fit_stage(Stage.TIE_UP, [])
 	_body_lock()
@@ -88,7 +91,16 @@ func _fade_to(next: Stage, duration: float) -> void:
 
 func _fit_stage(kind: Stage, obstacles: Array[IKLimb3D]) -> void:
 	_fade_to(kind, 0.0)
+	if kind == Stage.TIE_UP:
+		close_in({ _ride(kind, a): _mat.basis.z * 0.5, _ride(kind, b): _mat.basis.z * -0.5 })
+	else: # Chests may only just touch, however the bodies are bent.
+		var away := _mat.basis.y if kind == Stage.PIN else -_mat.basis.z
+		settle(_ride(kind, a), away, _body[a], _body[b], squeeze, obstacles)
 	fit(_body.values(), obstacles)
+	if kind != Stage.TIE_UP and required_stretch() > 0.96: # Short arms: press a little closer.
+		close_in({ _ride(kind, a): _mat.basis.y * -1.0 if kind == Stage.PIN else _mat.basis.z },
+				0.95, 0.05)
+		fit(_body.values(), obstacles)
 
 
 func _check_range(delta: float) -> void:
@@ -100,8 +112,8 @@ func _check_range(delta: float) -> void:
 func _tie_up() -> void:
 	var kind := Stage.TIE_UP
 	var apart := minf(_height(a), _height(b)) * 0.53
-	_stand(kind, a, -apart * 0.5, 0.0)
-	_stand(kind, b, apart * 0.5, 0.0)
+	_stand(kind, a, -apart * 0.5, sidestep * 0.5)
+	_stand(kind, b, apart * 0.5, sidestep * 0.5)
 	for me: Skeleton3D in [a, b]:
 		var other := b if me == a else a
 		# The taller one sinks lower, so both can reach.
@@ -109,7 +121,7 @@ func _tie_up() -> void:
 		_crouch(kind, me, 0.08 + minf(taller, 0.3), 28.0, -18.0)
 		_feet(kind, me, Vector3(0.05, 0.0, 0.12), Vector3(-0.05, 0.0, -0.12), 0.0)
 		# Right hand behind the neck.
-		var neck := _rest(other, "Neck").lerp(_rest(other, "Head"), 0.6)
+		var neck := _rest(other, "Neck").lerp(_rest(other, "Head"), 0.8)
 		neck.z -= _arm(other, "Left").length_at_rest() * 0.11
 		_use(kind, add_touch(_arm(me, "Right"), other, "Neck", neck, Vector3.FORWARD,
 				Vector3(-1.0, 0.25, 0.0)))
@@ -126,42 +138,43 @@ func _body_lock() -> void:
 	_stand(kind, a, -apart * 0.5, sidestep * 0.5)
 	_stand(kind, b, apart * 0.5, sidestep * 0.5)
 	_crouch(kind, a, 0.1, 4.0, 0.0)
-	_crouch(kind, b, 0.04, 4.0, 0.0)
+	_crouch(kind, b, 0.08, 4.0, 0.0)
 	_feet(kind, a, Vector3(0.05, 0.0, -0.08), Vector3(-0.08, 0.0, -0.25), 0.0)
-	_feet(kind, b, Vector3(0.05, 0.0, -0.08), Vector3(-0.08, 0.0, -0.22), 0.0)
+	_feet(kind, b, Vector3(0.05, 0.0, -0.08), Vector3(-0.08, 0.0, -0.17), 0.0)
 	for side: String in ["Left", "Right"]:
 		var out := 1.0 if side == "Left" else -1.0
 		# A: hands meet at the small of the back, one above the other.
-		var waist := _rest(b, "Spine") + Vector3(0.02 * -out, 0.03 * out + 0.02, -1.0)
+		var waist := _rest(b, "Spine").lerp(_rest(b, "Chest"), 0.5) \
+				+ Vector3(0.02 * -out, 0.03 * out, -1.0)
 		_use(kind, add_skin_touch(_arm(a, side), _body[b], "Spine", waist, Vector3.BACK,
-				Vector3(out, 0.0, 0.0), Vector3(-out * 0.16, 0.0, 0.0)))
+				Vector3(out, 0.0, 0.0), Vector3.ZERO, 1.6 * out))
 		# B: over A's shoulders onto the upper back.
 		var back := _rest(a, "UpperChest") + Vector3(-out * 0.05, 0.03, -1.0)
 		_use(kind, add_skin_touch(_arm(b, side), _body[a], "UpperChest", back, Vector3.BACK,
-				Vector3(out, -0.6, 0.0), Vector3(-out * 0.1, 0.05, 0.0)))
+				Vector3(out, -0.6, 0.0), Vector3(0.0, -0.08, 0.0), 1.2 * out))
 
 
 func _shot() -> void:
 	var kind := Stage.SHOT
 	# A's right shoulder into B's hip, head outside.
-	var side_offset := _depth(b, Vector3.RIGHT) + _rest(a, "LeftUpperArm").x * _size(a) * 0.7
+	var side_offset := _rest(b, "LeftUpperLeg").x * _size(b) + _rest(a, "Head").y * _size(a) * 0.11
 	var bend := 42.0
 	var torso := (_rest(a, "UpperChest").y - _rest(a, "Spine").y) * _size(a)
 	var apart := torso * sin(deg_to_rad(bend)) + _depth(a, Vector3.BACK) * 0.9
 	_stand(kind, a, -apart * 0.5, side_offset)
 	_stand(kind, b, apart * 0.5, 0.0)
-	_crouch(kind, a, 0.3, bend, -30.0)
-	_crouch(kind, b, 0.06, 30.0, 0.0, -0.1)
+	_crouch(kind, a, 0.36, bend, -30.0)
+	_crouch(kind, b, 0.1, 40.0, -10.0, -0.1)
 	_feet(kind, a, Vector3(0.02, 0.0, 0.16), Vector3(0.0, 0.0, -0.36), 50.0)
-	_feet(kind, b, Vector3(0.06, 0.0, -0.05), Vector3(-0.06, 0.0, -0.15), 0.0)
+	_feet(kind, b, Vector3(0.06, 0.0, 0.0), Vector3(-0.06, 0.0, -0.28), 0.0)
 	for side: String in ["Left", "Right"]:
 		var out := 1.0 if side == "Left" else -1.0
-		# Each hand behind the leg on its own side. B faces A, so sides are swapped.
-		_use(kind, add_grip(_arm(a, side), _leg(b, "Right" if side == "Left" else "Left"),
-				0.75, 0.0, Vector3(0.45 * out, 0.0, 1.0), -0.35))
+		# Both hands lock behind the near leg, one above the other.
+		_use(kind, add_grip(_arm(a, side), _leg(b, "Right"), 0.95 if side == "Left" else 0.65,
+				0.0, Vector3(0.5 * out, 0.0, 1.0), -0.3, 0.35))
 		var back := _rest(a, "UpperChest") + Vector3(-0.07 * out, 0.0, -1.0)
 		_use(kind, add_skin_touch(_arm(b, side), _body[a], "UpperChest", back, Vector3.BACK,
-				Vector3(0.2 * out, -1.0, 0.0), Vector3(0.0, 0.1, 0.0)))
+				Vector3(0.2 * out, -1.0, 0.0), Vector3(-0.04 * out, 0.12, 0.0)))
 
 
 func _pin() -> void:
@@ -191,15 +204,16 @@ func _pin() -> void:
 	var far := _arm(b, "Right")
 	var shoulder := _mat * Vector3(-_rest(b, "RightUpperArm").x * size, 0.0,
 			0.05 + _rest(b, "RightUpperArm").y * size)
-	var hand := shoulder + _mat.basis * Vector3(0.62, 0.0, 0.55) * far.length_at_rest() * size
+	var hand := shoulder + _mat.basis * Vector3(0.45, 0.0, 0.5) * far.length_at_rest() * size
 	hand.y += 0.03 * size
 	var flat := Transform3D(palm_basis(_mat.basis * Vector3(0.6, 0.0, 1.0), Vector3.UP), hand)
 	var held := add_goal(far, func() -> Transform3D: return flat)
 	held.pole = Vector3(-1.0, -0.6, -0.1) * far.length_at_rest()
 	_use(kind, held)
-	_use(kind, add_grip(_arm(a, "Right"), far, 1.5, 0.0, Vector3(-0.3, 0.0, -1.0), -0.7))
+	_use(kind, add_grip(_arm(a, "Right"), far, 1.5, 0.0, Vector3(-0.3, 0.0, -1.0), -1.1))
 	# Other hand hooks the far leg. B's near hand pushes at A's side.
-	_use(kind, add_grip(_arm(a, "Left"), _leg(b, "Right"), 0.5, 0.0, Vector3(0.0, 0.4, -1.0), -0.3))
+	_use(kind, add_grip(_arm(a, "Left"), _leg(b, "Right"), 0.8, 0.0,
+			Vector3(0.0, 0.4, -1.0), -0.25, 0.0))
 	_use(kind, add_skin_touch(_arm(b, "Left"), _body[a], "Spine",
 			_rest(a, "Chest") + Vector3(-0.06, -0.03, -1.0), Vector3.BACK, Vector3(1.0, -0.3, 0.0),
 			Vector3(-0.08, 0.05, 0.0)))
@@ -208,6 +222,10 @@ func _pin() -> void:
 func _use(kind: Stage, part: Part) -> void:
 	if part:
 		_parts[kind].append(part)
+
+
+func _ride(kind: Stage, who: Skeleton3D) -> Part:
+	return _parts[kind].filter(func(part: Part) -> bool: return part.rider == _root[who])[0]
 
 
 func _place(kind: Stage, who: Skeleton3D, on_mat: Transform3D) -> void:
@@ -230,8 +248,7 @@ func _crouch(kind: Stage, who: Skeleton3D, sink: float, bend: float, neck: float
 
 ## Plants both feet, offset from their rest position. [param heel] lifts the back foot's heel.
 func _feet(kind: Stage, who: Skeleton3D, left: Vector3, right: Vector3, heel: float) -> void:
-	var stand: Transform3D = _parts[kind].filter(func(part: Part) -> bool:
-		return part.rider == _root[who])[0].place
+	var ride := _ride(kind, who)
 	var scale := _leg(who, "Left").length_at_rest() / 0.75 * _size(who)
 	for side: String in ["Left", "Right"]:
 		var offset := left if side == "Left" else right
@@ -239,8 +256,7 @@ func _feet(kind: Stage, who: Skeleton3D, left: Vector3, right: Vector3, heel: fl
 		var lift := heel if offset.z < minf(left.z, right.z) + 0.001 else 0.0
 		var foot := Transform3D(Basis(_pitch(lift)) * rest.basis.orthonormalized(),
 				rest.origin * _size(who) + offset * scale + Vector3.UP * lift * 0.0022 * scale)
-		var goal := stand * foot
-		_use(kind, add_goal(_leg(who, side), func() -> Transform3D: return goal))
+		_use(kind, add_goal(_leg(who, side), func() -> Transform3D: return ride.place * foot))
 
 
 func _arm(who: Skeleton3D, side: String) -> IKLimb3D:

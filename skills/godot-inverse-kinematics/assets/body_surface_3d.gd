@@ -10,7 +10,6 @@ var skeleton: Skeleton3D
 var points: PackedVector3Array = [] ## Triangle corners in rest space.
 var bones: PackedInt32Array = [] ## Main bone of each triangle in [member points].
 var _mesh := TriangleMesh.new()
-var _pivot := -1
 
 
 ## Only triangles that mainly follow [param bone_names] are kept, so rays toward the back
@@ -71,39 +70,85 @@ func extent(low: float, high: float, direction: Vector3) -> float:
 	return farthest if farthest > -INF else 0.0
 
 
-## Average radius of a limb segment: how far the skin is from the line between two bones,
-## around [param along] (0 at the first bone, 1 at the second). Rest space.
+## Average radius of a limb segment: how far the skin (or sleeve) that follows
+## [param from_bone] is from the line between two bones, around [param along] (0 at the first
+## bone, 1 at the second). Rest space.
 func thickness(from_bone: String, to_bone: String, along := 0.5) -> float:
-	var from := skeleton.get_bone_global_rest(skeleton.find_bone(from_bone)).origin
+	var bone := skeleton.find_bone(from_bone)
+	var from := skeleton.get_bone_global_rest(bone).origin
 	var line := skeleton.get_bone_global_rest(skeleton.find_bone(to_bone)).origin - from
 	var total := 0.0
 	var count := 0
-	for point in points:
-		var t := (point - from).dot(line) / line.length_squared()
+	for i in points.size():
+		if bones[i / 3] != bone:
+			continue
+		var t := (points[i] - from).dot(line) / line.length_squared()
 		if absf(t - along) < 0.15:
-			total += point.distance_to(from + line * t)
+			total += points[i].distance_to(from + line * t)
 			count += 1
 	return total / count if count > 0 else 0.0
 
 
+## Replaces the guessed thickness of IKLimb3D objects with the real one, once. Reads the
+## mesh on every call, so pass all limbs of a character together.
+static func measure_limbs(limbs: Array, ignore: Array[MeshInstance3D] = []) -> void:
+	limbs = limbs.filter(func(limb: RefCounted) -> bool: return not limb.measured)
+	if limbs.is_empty():
+		return
+	var names: PackedStringArray = []
+	var skel: Skeleton3D = limbs[0].skeleton
+	for limb: RefCounted in limbs:
+		names.append(skel.get_bone_name(limb.root_bone))
+		names.append(skel.get_bone_name(limb.middle_bone))
+	var surface := create(skel, names, ignore)
+	for limb: RefCounted in limbs:
+		var chain: Array[String] = []
+		for bone: int in [limb.root_bone, limb.middle_bone, limb.end_bone]:
+			chain.append(skel.get_bone_name(bone))
+		for i in 4:
+			var radius := surface.thickness(chain[i / 2], chain[i / 2 + 1], 0.25 + 0.5 * (i % 2))
+			if radius > 0.0:
+				limb.radii[i] = radius
+		limb.measured = true
+
+
 ## Signed distance in metres from a world point to the torso, measured level and outward from
 ## the body's axis: negative is inside. INF above or below the torso. Uses the current pose,
-## so call it where animated poses are readable. The chest bone stands for the whole torso.
+## so call it where animated poses are readable.
 func clearance(world_point: Vector3) -> float:
-	if _pivot < 0:
-		for bone_name: String in ["Chest", "Spine", "Hips"]:
-			_pivot = skeleton.find_bone(bone_name) if _pivot < 0 else _pivot
-	var to_world := skeleton.global_transform * skeleton.get_bone_global_pose(_pivot) \
-			* skeleton.get_bone_global_rest(_pivot).affine_inverse()
-	var point := to_world.affine_inverse() * world_point
-	var axis := Vector3(0.0, point.y, skeleton.get_bone_global_rest(_pivot).origin.z)
+	# The hips and the chest can bend apart: use the one whose half of the torso is level.
+	var chest := skeleton.find_bone("Chest")
+	var waist := skeleton.find_bone("Spine")
+	var bone := chest if chest >= 0 else waist
+	var point := _to_rest(bone) * world_point
+	if waist >= 0 and point.y < skeleton.get_bone_global_rest(waist).origin.y:
+		bone = skeleton.find_bone("Hips")
+		point = _to_rest(bone) * world_point
+	var axis := Vector3(0.0, point.y, skeleton.get_bone_global_rest(bone).origin.z)
 	var outward := point - axis
 	if outward.is_zero_approx():
 		return -1.0
 	var hit := project(axis + outward.normalized() * 2.0, -outward)
 	if hit.is_empty():
 		return INF
-	return (outward.length() - axis.distance_to(hit.position)) * to_world.basis.get_scale().x
+	return (outward.length() - axis.distance_to(hit.position)) * skeleton.global_basis.get_scale().x
+
+
+## Every [param step]th triangle corner in world space, in the current pose.
+func posed_points(step := 1) -> PackedVector3Array:
+	var to_world := {}
+	var posed: PackedVector3Array = []
+	for i in range(0, points.size(), 3 * step):
+		var bone := bones[i / 3]
+		if not to_world.has(bone):
+			to_world[bone] = _to_rest(bone).affine_inverse()
+		posed.append(to_world[bone] * points[i])
+	return posed
+
+
+func _to_rest(bone: int) -> Transform3D:
+	return (skeleton.global_transform * skeleton.get_bone_global_pose(bone)
+			* skeleton.get_bone_global_rest(bone).affine_inverse()).affine_inverse()
 
 
 func _add_mesh(instance: MeshInstance3D, keep: Dictionary) -> void:

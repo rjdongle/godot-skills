@@ -12,7 +12,7 @@ Two characters touching is the hardest common IK case: two skeletons must agree 
 | Blocks, parries, wrist grabs | [sparring.md](sparring.md) | none beyond the two below |
 | Closed dance hold, underarm turn | [partner-dancing.md](partner-dancing.md) | `dance_hold_3d.gd` |
 | Walking support, piggyback, carrying in both arms | [carrying-and-support.md](carrying-and-support.md) | `carry_hold_3d.gd` |
-| Tie-up, body lock, double-leg takedown, pin | [wrestling.md](wrestling.md) | `wrestling_hold_3d.gd` |
+| Tie-up, body lock, single-leg takedown, pin | [wrestling.md](wrestling.md) | `wrestling_hold_3d.gd` |
 
 ## Quick start (3D)
 
@@ -114,8 +114,28 @@ func steady(contact: CharacterContact3D, helper: Skeleton3D, other: Skeleton3D) 
 ```
 
 - **Order matters for limbs only.** A part that holds a limb goes after the part that moves that limb. Two hands that hold each other's moving wrist are a loop: use `add_meet()`.
-- **Elbows.** Call `contact.fit(surfaces)` after adding the parts, with a `BodySurface3D` per body. It tries elbow directions and hand spots (within `slide`) and keeps the ones that clear both bodies. Set `part.pole` to choose by hand.
 - **Riding.** Switch off the rider's movement code and collision first. Two scripts that write one position fight each other.
+
+### Fit it to the bodies
+
+Hand-tuned offsets break on the next character: arms come out too short, or pass through the other body. Run these once, after the parts are added, in this order:
+
+```gdscript
+func fit_to_bodies(contact: CharacterContact3D, ride: CharacterContact3D.Part,
+        body_a: BodySurface3D, body_b: BodySurface3D, limbs_a: Array[IKLimb3D],
+        limbs_b: Array[IKLimb3D], toward_a: Vector3) -> void:
+    BodySurface3D.measure_limbs(limbs_a) # Real arm and leg thickness, sleeves included.
+    BodySurface3D.measure_limbs(limbs_b)
+    contact.settle(ride, -toward_a, body_b, body_a) # Torsos just touch.
+    contact.fit([body_a, body_b]) # Elbow directions and hand spots that stay clear.
+    if contact.required_stretch() > 0.96:
+        contact.close_in({ ride: toward_a }, 0.93, 0.05) # Short arms: a little closer.
+        contact.fit([body_a, body_b])
+```
+
+`fit()` can only use the freedom you give it. Pass `slide` or `wrap` to `add_skin_touch()` and `slide` to `add_grip()`, so that a shorter arm may take a nearer spot. Set `part.pole` to state the elbow direction you prefer.
+
+Fitting sees torsos, heads, arms and legs. Hair, skirts and coats that move need their own collision. A large sway in the idle animations also adds to any overlap.
 
 ## Frame order
 

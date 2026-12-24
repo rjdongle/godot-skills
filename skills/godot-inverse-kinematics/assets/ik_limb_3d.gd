@@ -15,6 +15,10 @@ var orient: CopyTransformModifier3D
 var target: Node3D ## Where the END BONE (wrist) goes. Prefer set_palm_goal().
 var pole: Node3D ## The elbow or knee bends toward this node.
 var palm := Transform3D.IDENTITY ## Palm frame in end-bone space.
+## Thickness of the limb in skeleton units, a quarter and three quarters along each segment.
+## A guess from the length until BodySurface3D.measure_limbs() reads the real mesh.
+var radii: PackedFloat32Array = []
+var measured := false
 var influence := 0.0: set = set_influence
 ## Turn off for limbs that end in a point, such as insect legs.
 var match_rotation := true: set = set_match_rotation
@@ -82,6 +86,8 @@ static func create(skel: Skeleton3D, root_name: String, middle_name: String,
 	limb.orient.set_copy_flags(0, CopyTransformModifier3D.TRANSFORM_FLAG_ROTATION)
 	limb.orient.set_axis_flags(0, CopyTransformModifier3D.AXIS_FLAG_ALL)
 	limb.influence = 0.0
+	for share: float in [0.09, 0.08, 0.075, 0.06]:
+		limb.radii.append(share * limb.length_at_rest())
 	return limb
 
 
@@ -204,6 +210,13 @@ func lengths() -> Vector2:
 	var middle := skeleton.get_bone_global_rest(middle_bone).origin
 	return Vector2(middle.distance_to(skeleton.get_bone_global_rest(root_bone).origin),
 			middle.distance_to(skeleton.get_bone_global_rest(end_bone).origin))
+
+
+## Radius in metres at [param along]: 0 is the shoulder, 1 the elbow, 2 the wrist.
+func radius_at(along: float) -> float:
+	var station := clampf((along - 0.25) * 2.0, 0.0, 3.0)
+	var first := mini(int(station), 2)
+	return lerpf(radii[first], radii[first + 1], station - first) * world_scale()
 
 
 func length_at_rest() -> float:

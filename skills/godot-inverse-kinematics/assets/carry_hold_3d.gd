@@ -16,11 +16,12 @@ enum Style {
 	CRADLE, ## Across both arms, in front of the chest.
 }
 
-@export var squeeze := 0.015 ## Metres the clothes may press together.
+@export var squeeze := 0.0 ## Metres the clothes may press together.
 
 var carrier: Skeleton3D
 var carried: Skeleton3D
 var ride: Part
+var _under_knees: Part
 var _body_a: BodySurface3D
 var _body_b: BodySurface3D
 var _ratio := 1.0 # Carried size in carrier units.
@@ -36,6 +37,10 @@ func setup(style: Style, carrier_skeleton: Skeleton3D, carried_skeleton: Skeleto
 	_body_a = surfaces[0]
 	_body_b = surfaces[1]
 	_ratio = carried.global_basis.get_scale().x / carrier.global_basis.get_scale().x
+	var legs: Array[IKLimb3D] = [IKLimb3D.leg_of(carried, "Left"), IKLimb3D.leg_of(carried, "Right")]
+	BodySurface3D.measure_limbs([IKLimb3D.arm_of(carrier, "Left"), IKLimb3D.arm_of(carrier, "Right")])
+	BodySurface3D.measure_limbs([IKLimb3D.arm_of(carried, "Left"), IKLimb3D.arm_of(carried, "Right"),
+			legs[0], legs[1]])
 	match style:
 		Style.SUPPORT:
 			_support(carried_root)
@@ -43,10 +48,23 @@ func setup(style: Style, carrier_skeleton: Skeleton3D, carried_skeleton: Skeleto
 			_piggyback(carried_root)
 		Style.CRADLE:
 			_cradle(carried_root)
-	var legs: Array[IKLimb3D] = []
-	if style != Style.SUPPORT:
-		legs = [IKLimb3D.leg_of(carried, "Left"), IKLimb3D.leg_of(carried, "Right")]
+	# The first placement ignores how both bodies bend. Now close or open the last gap.
+	var facing := carrier.global_basis.orthonormalized()
+	var away: Vector3 = { Style.SUPPORT: -facing.x, Style.PIGGYBACK: -facing.z,
+			Style.CRADLE: facing.z }[style]
+	var check: Array[IKLimb3D] = legs.duplicate()
+	if style == Style.SUPPORT:
+		check.append_array([IKLimb3D.leg_of(carrier, "Left"), IKLimb3D.leg_of(carrier, "Right")])
+	elif style == Style.PIGGYBACK:
+		check.clear() # The thighs are meant to press against the carrier's sides.
+	settle(ride, away, _body_b, _body_a, squeeze, check)
 	fit(surfaces, legs)
+	if required_stretch() > 0.96:
+		if style == Style.CRADLE: # A wide body: hold the near leg instead of both.
+			_under_knees.held = legs[0]
+		elif style == Style.PIGGYBACK: # Sit higher, closer to the carrier's hands.
+			close_in({ ride: Vector3.UP }, 0.93, 0.15)
+		fit(surfaces, legs)
 
 
 ## Carried on the carrier's right, both facing the same way.
@@ -70,7 +88,7 @@ func _support(root: Node3D) -> void:
 	var waist := _rest(carried, "Spine").lerp(_rest(carried, "Chest"), 0.5)
 	var near := IKLimb3D.arm_of(carrier, "Right")
 	add_skin_touch(near, _body_b, "Spine", Vector3(-0.3 * far.x, waist.y, -1.0), Vector3.BACK,
-			Vector3(-1.0, 0.1, 0.0), Vector3(far.x * 0.8, 0.0, 0.0)) \
+			Vector3(-1.0, 0.1, 0.0), Vector3.ZERO, -1.3) \
 			.pole = Vector3(-0.3, -0.5, -1.0) * near.length_at_rest()
 
 
@@ -79,19 +97,20 @@ func _piggyback(root: Node3D) -> void:
 	var chest := _rest(carrier, "UpperChest")
 	var apart := _body_a.extent(hips.y, INF, Vector3.FORWARD) \
 			+ _body_b.extent(0.0, INF, Vector3.BACK) * _ratio - _units(squeeze)
-	var seat := lerpf(hips.y, chest.y, 0.35)
+	var seat := lerpf(hips.y, chest.y, 0.5)
 	add_posture(carrier, "Spine", _pitch(16.0))
 	add_posture(carrier, "Neck", _pitch(-12.0))
 	ride = add_ride(root, carrier, "Chest",
 			Transform3D(Basis.IDENTITY, Vector3(0.0, seat - _rest(carried, "Hips").y * _ratio, -apart)))
 	# Knees wide enough to pass the carrier's sides.
 	var thigh := _rest(carried, "LeftUpperLeg").distance_to(_rest(carried, "LeftLowerLeg")) * _ratio
-	var width := _body_a.extent(hips.y - 0.05, chest.y, Vector3.RIGHT) + thigh * 0.24
+	var width := _body_a.extent(hips.y - 0.05, chest.y, Vector3.RIGHT) \
+			+ IKLimb3D.leg_of(carried, "Left").radii[1] * _ratio
 	var spread := asin(clampf((width - _rest(carried, "LeftUpperLeg").x * _ratio) / (thigh * 0.75), 0.2, 0.85))
 	for side: String in ["Left", "Right"]:
 		var out := 1.0 if side == "Left" else -1.0
 		add_posture(carried, side + "UpperLeg", Quaternion(Vector3.UP, spread * out) * _pitch(-72.0))
-		add_posture(carried, side + "LowerLeg", _pitch(80.0))
+		add_posture(carried, side + "LowerLeg", _pitch(62.0))
 		add_grip(IKLimb3D.arm_of(carrier, side), IKLimb3D.leg_of(carried, side), 0.72, 0.0,
 				Vector3(0.5 * out, -1.0, 0.0), -0.4)
 		var arm := IKLimb3D.arm_of(carried, side)
@@ -125,8 +144,9 @@ func _cradle(root: Node3D) -> void:
 			Vector3(-1.0, 0.2, 0.0), Vector3(_rest(carried, "LeftUpperArm").x * 1.4, 0.0, 0.0)) \
 			.pole = Vector3(-0.6, -1.0, 0.1) * under_back.length_at_rest()
 	var under_knees := IKLimb3D.arm_of(carrier, "Left")
-	add_grip(under_knees, IKLimb3D.leg_of(carried, "Right"), 0.9, 0.0, Vector3.DOWN, -0.4) \
-			.pole = Vector3(0.8, -1.0, 0.0) * under_knees.length_at_rest()
+	_under_knees = add_grip(under_knees, IKLimb3D.leg_of(carried, "Right"), 0.95, 0.0,
+			Vector3.DOWN, -0.35, 0.0)
+	_under_knees.pole = Vector3(0.8, -1.0, 0.0) * under_knees.length_at_rest()
 	# Near arm round the carrier's neck, the other on the lap.
 	var near := IKLimb3D.arm_of(carried, "Left")
 	add_skin_touch(near, _body_a, "UpperChest",

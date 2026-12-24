@@ -13,10 +13,10 @@ var bout: WrestlingHold3D
 func lock_up(a: Skeleton3D, a_root: Node3D, b: Skeleton3D, b_root: Node3D) -> void:
     bout = WrestlingHold3D.new()
     add_child(bout)
-    bout.setup(a, a_root, b, b_root) # A attacks. Reads both meshes (about 0.2 s).
+    bout.setup(a, a_root, b, b_root) # A attacks. Reads both meshes (0.4 to 1.2 s): do it on load.
     bout.begin(0.4) # Both step into the tie-up.
 
-func double_leg() -> void:
+func single_leg() -> void:
     await bout.go_to(WrestlingHold3D.Stage.SHOT, 0.3)
     await bout.go_to(WrestlingHold3D.Stage.PIN, 0.7)
 
@@ -27,8 +27,8 @@ func sprawl_out() -> void:
 | Stage | A | B |
 |-------|---|---|
 | `TIE_UP` | Hand behind the neck, other hand on the partner's arm | The same |
-| `BODY_LOCK` | Both arms round the waist | Arms over A's shoulders |
-| `SHOT` | On one knee, shoulder at the hip, hands behind both legs | Bent over A's back |
+| `BODY_LOCK` | Both arms round the waist | Arms over A's shoulders, or round the ribs when A is much taller |
+| `SHOT` | Down low with the head outside, both hands locked behind the near leg | Bent over A's back |
 | `PIN` | Chest across chest, holding the far arm and far leg | On the back, knees bent |
 
 Every stage is a set of parts in one contact. `go_to()` fades one set out while the next fades in, so hands travel from grip to grip and the bodies move with them. Feet are IK goals too: the hips can sink without the feet leaving the mat.

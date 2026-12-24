@@ -39,6 +39,8 @@ class Part extends RefCounted:
 	## Places on the body or limb that fit() may choose from, best first, and the chosen one.
 	var spots: Array = []
 	var spot := 0
+	var body: Skeleton3D ## What a touch rests on.
+	var held: IKLimb3D ## What a grip or block meets.
 	# Postures and rides.
 	var skeleton: Skeleton3D
 	var bone := -1
@@ -123,6 +125,7 @@ func add_touch(limb: IKLimb3D, body: Skeleton3D, bone_name: String,
 			* Transform3D(palm_basis(fingers, -normal), point)
 	var part := _add_goal_part([limb], Callable())
 	part.spots = [local]
+	part.body = body
 	part.pole = pole
 	var weak: WeakRef = weakref(part) # A Part must not keep itself alive.
 	part.solve = func() -> Array:
@@ -135,38 +138,47 @@ func add_touch(limb: IKLimb3D, body: Skeleton3D, bone_name: String,
 
 ## Like add_touch(), with the spot found on the real mesh: a ray from [param from] along
 ## [param direction], in rest space. [param surface] is a BodySurface3D of the touched body.
-## [param slide] lets fit() move the hand up to that far when the first spot is out of reach.
+## fit() may move the hand when the first spot is out of reach: up to [param slide] away, and
+## up to [param wrap] radians round the body, for hands that come from behind the back.
 func add_skin_touch(limb: IKLimb3D, surface: RefCounted, bone_name: String, from: Vector3,
-		direction: Vector3, fingers: Vector3, slide := Vector3.ZERO) -> Part:
+		direction: Vector3, fingers: Vector3, slide := Vector3.ZERO, wrap := 0.0) -> Part:
 	var part: Part = null
-	for step in (1 if slide == Vector3.ZERO else 7):
-		var hit: Dictionary = surface.project_palm(from + slide * step / 6.0, direction)
+	var body: Skeleton3D = surface.skeleton
+	var steps := 1 if slide == Vector3.ZERO and wrap == 0.0 else 8
+	for i in steps:
+		var share := i / 7.0
+		var turn := Quaternion(Vector3.UP, wrap * share)
+		var hit: Dictionary = surface.project_palm(turn * (from + slide * share), turn * direction)
 		if hit.is_empty():
 			continue
 		if part == null:
-			part = add_touch(limb, surface.skeleton, bone_name, hit.position, hit.normal, fingers)
+			part = add_touch(limb, body, bone_name, hit.position, hit.normal, turn * fingers)
+			if part == null:
+				return null
 		else:
-			part.spots.append(surface.skeleton.get_bone_global_rest(
-					surface.skeleton.find_bone(bone_name)).affine_inverse()
-					* Transform3D(palm_basis(fingers, -hit.normal), hit.position))
+			part.spots.append(body.get_bone_global_rest(body.find_bone(bone_name)).affine_inverse() \
+					* Transform3D(palm_basis(turn * fingers, -hit.normal), hit.position))
 	if part == null:
-		push_error("CharacterContact3D: no skin found near %s of %s" % [bone_name, surface.skeleton.name])
+		push_error("CharacterContact3D: no skin found near %s of %s" % [bone_name, body.name])
 	return part
 
 
 ## A hand closes around the other character's arm or leg. [param along] runs from 0 at the
 ## shoulder or hip, through 1 at the elbow or knee, to 2 at the wrist or ankle.
-## [param radius] is the held limb's thickness in metres; 0 estimates it.
+## [param radius] is the held limb's thickness in metres; 0 uses the limb's own [member IKLimb3D.radii].
 ## [param side] is the side of the limb the palm sits on, in the gripping skeleton's space;
 ## zero means the side nearest the gripping shoulder.
-## [param slide] lets fit() move the grip along the limb by up to that much.
+## [param slide] lets fit() move the grip along the limb by up to that much, and [param roll]
+## radians around it either way. Use a roll of 0 when the side matters, such as under a knee.
 ## If this contact also moves the held limb, add that goal first.
 func add_grip(limb: IKLimb3D, held: IKLimb3D, along := 1.8, radius := 0.0,
-		side := Vector3.ZERO, slide := 0.0) -> Part:
+		side := Vector3.ZERO, slide := 0.0, roll := 0.7) -> Part:
 	var part := _add_goal_part([limb], Callable())
 	for step in (1 if slide == 0.0 else 7):
-		part.spots.append(along + slide * step / 6.0)
-	part.solve = _solve_grip.bind(weakref(part), limb, held, radius, side)
+		for turn: float in ([0.0] if slide == 0.0 or roll == 0.0 else [0.0, -roll, roll]):
+			part.spots.append(Vector2(along + slide * step / 6.0, turn))
+	part.solve = _solve_grip.bind(weakref(part), limb, radius, side)
+	part.held = held
 	part.watch.append(held.skeleton)
 	return part
 
@@ -178,6 +190,7 @@ func add_grip(limb: IKLimb3D, held: IKLimb3D, along := 1.8, radius := 0.0,
 func add_block(limb: IKLimb3D, strike: IKLimb3D, at := 1.7, along := 1.6,
 		guard := Vector3.ZERO, radius := 0.0) -> Part:
 	var part := _add_goal_part([limb], _solve_block.bind(limb, strike, at, along, guard, radius))
+	part.held = strike
 	part.watch.append(strike.skeleton)
 	return part
 
@@ -227,15 +240,76 @@ func required_stretch() -> float:
 
 
 ## Optional, after the parts are added: picks elbow directions, and hand spots where a slide
-## is allowed, that keep the arms out of both torsos, both heads and [param obstacles] (other
-## limbs). It reduces overlap; it cannot remove it when there is no free path.
-## [param surfaces] are BodySurface3D objects. Takes some milliseconds per arm, so do it once.
+## is allowed, that keep the arms out of both torsos, both heads, each other and
+## [param obstacles] (limbs that take no part, such as legs). It reduces overlap; it cannot
+## remove it when there is no free path. [param surfaces] are BodySurface3D objects.
+## Takes tens of milliseconds per arm, so do it once, when nothing moves fast.
 func fit(surfaces: Array, obstacles: Array[IKLimb3D] = []) -> void:
 	_in_held_stance(func() -> float:
-		for part in _goals:
-			if part.limbs.size() == 1 and part.amount > 0.0 and not part.spots.is_empty():
-				_fit_part(part, surfaces, obstacles)
+		for pass_index in 2: # The first arms get to react to the last ones.
+			for part in _goals:
+				if part.limbs.size() == 1 and part.amount > 0.0 and not part.spots.is_empty():
+					_fit_part(part, surfaces, obstacles)
 		return 0.0)
+
+
+## Moves a rider along [param direction] (world space, away from the other body) until the two
+## torsos only just touch, and changes the ride's place to match. It starts 20 cm closer, so
+## it closes gaps too. Returns the metres moved.
+## [param limbs] are arms and legs of either character that must stay clear too.
+func settle(ride: Part, direction: Vector3, rider_body: RefCounted, other_body: RefCounted,
+		press := 0.01, limbs: Array[IKLimb3D] = []) -> float:
+	return _in_held_stance(func() -> float:
+		var points: PackedVector3Array = rider_body.posed_points(
+				maxi(rider_body.bones.size() / 500, 1))
+		var moved := -0.2
+		for i in 40:
+			var deepest := 0.0
+			for point in points:
+				var gap: float = other_body.clearance(point + direction * moved)
+				for limb in limbs:
+					if limb.skeleton != rider_body.skeleton:
+						gap = minf(gap, _limb_gap(point + direction * moved, 0.0, limb))
+				deepest = minf(deepest, gap)
+			for limb in limbs:
+				if limb.skeleton == rider_body.skeleton:
+					var joints := limb.joints()
+					for k in 8:
+						var along := 0.2 + k * 0.25
+						var on_limb := joints[int(along)].lerp(joints[int(along) + 1], along - int(along))
+						deepest = minf(deepest, other_body.clearance(on_limb + direction * moved)
+								- limb.radius_at(along))
+						for other in limbs:
+							if other.skeleton != limb.skeleton:
+								deepest = minf(deepest, _limb_gap(on_limb + direction * moved,
+										limb.radius_at(along), other))
+			if deepest > -press - 0.001:
+				break
+			moved += maxf(-deepest - press, 0.004)
+		var step := direction * moved
+		if ride.skeleton:
+			var frame := ride.skeleton.global_transform
+			if ride.bone >= 0:
+				frame = IKLimb3D.animated_bone(ride.skeleton, ride.bone) * ride._to_bone
+			step = frame.basis.inverse() * step
+		ride.place.origin += step
+		return moved)
+
+
+## Moves riders until every limb of the contact can reach. [param directions] maps each ride
+## part to a world direction, usually toward the other character. Returns the metres moved.
+## After fit(), call fit() again if this moved anything.
+func close_in(directions: Dictionary, stretch := 0.92, farthest := 0.4) -> float:
+	return _in_held_stance(func() -> float:
+		var moved := 0.0
+		while _worst_stretch() > stretch and moved < farthest:
+			moved += 0.01
+			for ride: Part in directions:
+				var frame := _carrier_frame(ride)
+				ride.place.origin += frame.basis.inverse() * (directions[ride] as Vector3) * 0.01
+			_pose_bodies()
+			_update_goals()
+		return moved)
 
 
 func _fit_part(part: Part, surfaces: Array, obstacles: Array[IKLimb3D]) -> void:
@@ -243,7 +317,10 @@ func _fit_part(part: Part, surfaces: Array, obstacles: Array[IKLimb3D]) -> void:
 	var to_skeleton := limb.skeleton.global_transform.affine_inverse()
 	var shoulder := limb.shoulder_position()
 	var length := limb.length_at_rest()
-	var radius := _limb_radius(limb)
+	var others := obstacles.duplicate()
+	for other in _limbs:
+		if other != limb and not others.has(other) and other.influence > 0.0:
+			others.append(other)
 	var preferred := part.pole if part.pole != Vector3.ZERO \
 			else (_poles[limb] as Vector3) - limb.skeleton.get_bone_global_rest(limb.root_bone).origin
 	var best := -INF
@@ -251,6 +328,7 @@ func _fit_part(part: Part, surfaces: Array, obstacles: Array[IKLimb3D]) -> void:
 	var best_pole := part.pole
 	for candidate in part.spots.size():
 		part.spot = candidate
+		part._side = 0.0
 		limb.set_palm_goal(part.solve.call()[0][1])
 		var stretch := limb.stretch()
 		var axis := shoulder.direction_to(limb.target.global_position)
@@ -259,27 +337,43 @@ func _fit_part(part: Part, surfaces: Array, obstacles: Array[IKLimb3D]) -> void:
 		for turn in 16:
 			var out := start.rotated(axis, turn * TAU / 16.0)
 			limb.pole.global_position = shoulder + out * length * limb.world_scale()
-			var joints := limb.joints()
-			var worst := INF
-			for i in 9: # The end of the forearm touches the other body on purpose.
-				var at := 0.25 + i * 0.19
-				var point := joints[0].lerp(joints[1], at) if at < 1.0 else joints[1].lerp(joints[2], at - 1.0)
-				for surface: RefCounted in surfaces:
-					if at > 0.6 or surface.skeleton != limb.skeleton:
-						worst = minf(worst, minf(surface.clearance(point), _head_gap(point, surface.skeleton)) - radius)
-				for other in obstacles:
-					if other != limb:
-						worst = minf(worst, _gap(point, other) - radius - _limb_radius(other))
 			var bend := absf(wrapf(turn, -8, 8)) / 8.0
-			var score := minf(worst + 0.015, 0.0) * 100.0 - maxf(stretch - 0.95, 0.0) * 200.0 \
-					- candidate * 0.15 - bend * 4.0
+			var score := -maxf(stretch - 0.95, 0.0) * 200.0 - candidate * 0.9 / part.spots.size() - bend * 3.0
+			if score > best: # The checks below can only lower it.
+				score += minf(_arm_clearance(part, limb, surfaces, others) + 0.01, 0.0) * 100.0
 			if score > best:
 				best = score
 				best_spot = candidate
 				best_pole = (to_skeleton.basis * out).normalized() * length
 	part.spot = best_spot
+	part._side = 0.0
 	part.pole = best_pole
 	_update_goals() # Later parts may hold this limb.
+
+
+## Smallest gap between an arm and everything it should stay out of. The end of the forearm
+## may touch what the hand is holding, and the upper arm its own body.
+func _arm_clearance(part: Part, limb: IKLimb3D, surfaces: Array, others: Array[IKLimb3D]) -> float:
+	var joints := limb.joints()
+	var worst := INF
+	for i in 10:
+		var along := 0.2 + i * 0.2
+		var point := joints[0].lerp(joints[1], along) if along < 1.0 \
+				else joints[1].lerp(joints[2], along - 1.0)
+		var radius := limb.radius_at(along)
+		var near_hand := along > 1.65
+		for surface: RefCounted in surfaces:
+			var own: bool = surface.skeleton == limb.skeleton
+			if own and along < 0.7:
+				continue
+			if not (near_hand and part.body == surface.skeleton):
+				worst = minf(worst, surface.clearance(point) - radius)
+			worst = minf(worst, _head_gap(point, surface.skeleton) - radius)
+		for other in others:
+			if near_hand and other == part.held or other.skeleton == limb.skeleton and along < 0.7:
+				continue
+			worst = minf(worst, _limb_gap(point, radius, other))
+	return worst
 
 
 ## Distance to a head-sized ball, from the bone names Neck and Head. INF without them.
@@ -294,10 +388,14 @@ func _head_gap(point: Vector3, skeleton: Skeleton3D) -> float:
 	return point.distance_to(top + base.direction_to(top) * size * 0.08) - size * 0.075
 
 
-func _gap(point: Vector3, limb: IKLimb3D) -> float:
+func _limb_gap(point: Vector3, radius: float, limb: IKLimb3D) -> float:
 	var joints := limb.joints()
-	return minf(point.distance_to(Geometry3D.get_closest_point_to_segment(point, joints[0], joints[1])),
-			point.distance_to(Geometry3D.get_closest_point_to_segment(point, joints[1], joints[2])))
+	var gap := INF
+	for i in 2:
+		var line := joints[i + 1] - joints[i]
+		var along := clampf((point - joints[i]).dot(line) / line.length_squared(), 0.0, 1.0)
+		gap = minf(gap, point.distance_to(joints[i] + line * along) - limb.radius_at(i + along) - radius)
+	return gap
 
 
 ## Runs [param measure] with everything in place, then puts it all back.
@@ -506,22 +604,23 @@ func _solve_meet(a: IKLimb3D, b: IKLimb3D, style: Meet) -> Array:
 			[b, Transform3D(palm_basis(fingers_b, -normal_a), anchor), null]]
 
 
-func _solve_grip(weak: WeakRef, limb: IKLimb3D, held: IKLimb3D, radius: float,
-		side: Vector3) -> Array:
+func _solve_grip(weak: WeakRef, limb: IKLimb3D, radius: float, side: Vector3) -> Array:
 	var part: Part = weak.get_ref()
-	var line := _segment(held, part.spots[part.spot])
+	var held := part.held
+	var spot: Vector2 = part.spots[part.spot]
+	var line := _segment(held, spot.x)
 	var axis := line[1]
 	var normal := limb.shoulder_position() - line[0]
 	if side != Vector3.ZERO:
 		normal = limb.skeleton.global_basis * side
-	normal = (normal - axis * normal.dot(axis)).normalized()
+	normal = (normal - axis * normal.dot(axis)).normalized().rotated(axis, spot.y)
 	var fingers := axis.cross(normal)
 	# Fingers can wrap either way round. Prefer inward and up, which is easy on the wrist, and
 	# do not flip later unless the pose has clearly changed.
 	var liking := fingers.dot(_easy_fingers(limb))
 	if part._side == 0.0 or liking * part._side < -0.35:
 		part._side = 1.0 if liking >= 0.0 else -1.0
-	var thickness := radius if radius > 0.0 else _limb_radius(held)
+	var thickness := radius if radius > 0.0 else held.radius_at(spot.x)
 	return [[limb, Transform3D(palm_basis(fingers * part._side, -normal), line[0] + normal * thickness), null]]
 
 
@@ -536,7 +635,7 @@ func _solve_block(limb: IKLimb3D, strike: IKLimb3D, at: float, along: float, gua
 	var part_way := wanted
 	var up := _easy_fingers(limb) if guard == Vector3.ZERO else limb.skeleton.global_basis * guard
 	up = (up - axis * up.dot(axis)).normalized()
-	var thickness := radius if radius > 0.0 else _limb_radius(limb) + _limb_radius(strike)
+	var thickness := radius if radius > 0.0 else limb.radius_at(at) + strike.radius_at(along)
 	var forearm := up
 	var normal := shoulder - line[0]
 	var crossing := line[0]
@@ -568,10 +667,6 @@ func _segment(limb: IKLimb3D, along: float) -> PackedVector3Array:
 	var from := joints[first]
 	var to := joints[first + 1]
 	return [from.lerp(to, clampf(along - first, 0.0, 1.0)), (to - from).normalized()]
-
-
-func _limb_radius(limb: IKLimb3D) -> float:
-	return limb.length_at_rest() * limb.world_scale() * 0.075
 
 
 func _easy_fingers(limb: IKLimb3D) -> Vector3:

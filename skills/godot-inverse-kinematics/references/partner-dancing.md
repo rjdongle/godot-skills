@@ -17,7 +17,7 @@ func start_dance(leader: Skeleton3D, follower: Skeleton3D, follower_root: Node3D
     dance.begin(0.6)
 
 func on_phrase_end() -> void:
-    if dance.can_turn(): # False when the leader is too short to reach over.
+    if dance.can_turn(): # False when the leader is too short to reach over. turn() then does nothing.
         await dance.turn()
 ```
 

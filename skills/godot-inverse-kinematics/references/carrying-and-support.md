@@ -38,7 +38,7 @@ func put_down() -> void:
 ## How it stays together
 
 1. **The carried character is moved, not reparented.** `add_ride()` follows the carrier's animated chest every frame, so breathing and steps carry over without lag. Its own parent, scripts and save data stay as they are.
-2. **Bodies are fitted from the meshes.** Distance and seat height come from `BodySurface3D`, so sizes can differ.
+2. **Bodies are fitted from the meshes.** Distance and seat height come from `BodySurface3D`, so sizes can differ. When a body is too wide to reach round, `CRADLE` holds the near leg only and `PIGGYBACK` sits higher.
 3. **Hands go last.** The carrier leans first, then the carried body is placed, then all hands are solved.
 
 On `end()`, the carried character returns to where it stood relative to the carrier when the hold began. To put it down elsewhere, set `return_riders = false`, call `end()`, then move it with your own code.
@@ -50,3 +50,5 @@ On `end()`, the carried character returns to where it stood relative to the carr
 - **Limp or awake.** For someone unconscious, drop the hands that hold on: set `amount = 0.0` on their parts, add a head roll with `add_posture()`, and use a limp clip.
 - **Collision.** Give the carrier a wider shape while carrying, or doors will clip the carried character.
 - **Thick clothes or a big size difference** leave some overlap between arms and thighs. Set `squeeze` below zero (before `setup()`) to add room.
+- **Skirts, coats and long hair** are not limbs or torso to the fitting. Give them cloth, spring bones or their own skinning, or raised thighs and arms will pass through.
+- **Setup takes 0.1 to 0.4 s** because it reads the meshes. Do it before the scene needs it.

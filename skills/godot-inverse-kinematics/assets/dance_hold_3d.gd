@@ -45,6 +45,8 @@ func setup(leader_skeleton: Skeleton3D, follower_skeleton: Skeleton3D, follower_
 	var lead_right := IKLimb3D.arm_of(leader, "Right")
 	var follow_left := IKLimb3D.arm_of(follower, "Left")
 	var follow_right := IKLimb3D.arm_of(follower, "Right")
+	BodySurface3D.measure_limbs([lead_left, lead_right])
+	BodySurface3D.measure_limbs([follow_left, follow_right])
 	_add_goal_part([lead_left, follow_right], _joined_hands.bind(lead_left, follow_right))
 
 	# Leader's right hand on the follower's left shoulder blade, coming round the side.
@@ -52,13 +54,13 @@ func setup(leader_skeleton: Skeleton3D, follower_skeleton: Skeleton3D, follower_
 	var shoulder := _rest(follower, "LeftUpperArm").x
 	blade.x = shoulder * 0.5
 	_hold.append(add_skin_touch(lead_right, surfaces[1], "UpperChest", blade + Vector3.FORWARD,
-			Vector3.BACK, Vector3(-1.0, 0.25, 0.0), Vector3(shoulder, 0.0, 0.0)))
+			Vector3.BACK, Vector3(-1.0, 0.25, 0.0), Vector3.ZERO, -1.3))
 	_hold[0].pole = Vector3(-1.0, -0.3, 0.5) * lead_right.length_at_rest()
 	# Follower's left hand on the leader's right upper arm, which IK moves: a grip follows it.
 	var on_arm := add_grip(follow_left, lead_right, 0.4, 0.0, Vector3(0.7, 0.8, 0.0), 0.5)
 	on_arm.pole = Vector3(1.0, -0.4, 0.3) * follow_left.length_at_rest()
 	_hold.append(on_arm)
-	fit(surfaces, [lead_right])
+	fit(surfaces)
 
 
 ## False when the leader is too short to lift the joined hands over the follower's head.
@@ -71,10 +73,11 @@ func can_turn() -> bool:
 			<= arm.length_at_rest() * arm.world_scale() * 0.95
 
 
-## Leads the follower through whole turns under the joined hands. Positive turns go to the
+## Leads the follower through whole turns under the joined hands. Does nothing when
+## can_turn() is false, because the follower's arm would pass through their own head. Positive turns go to the
 ## follower's right (clockwise seen from above). Await it, or connect to [signal turned].
 func turn(turns := 1, duration := 1.6) -> void:
-	if turning or not _active:
+	if turning or not _active or not can_turn():
 		return
 	turning = true
 	var step := duration * 0.25
@@ -131,13 +134,16 @@ func _joined_hands(lead: IKLimb3D, follow: IKLimb3D) -> Array:
 	var frame := side.interpolate_with(above, _raise)
 	# A straight blend would cut through the head. Go out and up instead.
 	frame.origin += (stand.x * 0.25 + stand.y * 0.1) * lead_reach * sin(_raise * PI)
-	var reach := frame.origin - from
-	frame.origin = from + reach.limit_length(lead_reach * 0.98)
+	for i in 4: # Stay where both arms can reach. A palm held up bends the wrist outward.
+		frame.origin = to + (frame.origin - to).limit_length(follow_reach * lerpf(0.98, 0.86, _raise))
+		frame.origin = from + (frame.origin - from).limit_length(lead_reach * 0.98)
 	var facing := Basis(frame.basis.z, -_angle) \
 			* Basis(-frame.basis.x, frame.basis.y, -frame.basis.z)
-	# Elbows out to the side: this is what makes the frame look like dancing.
-	var elbow := stand.x * lead_reach - stand.y * lead_reach * 0.4 * (1.0 - _raise)
-	var turned_out := -follower.global_basis.orthonormalized().x
+	# Elbows out to the side, which is what makes the frame look like dancing, and back,
+	# so that the forearms part right behind the hands.
+	var back := stand.z * 0.8 * (1.0 - _raise)
+	var elbow := (stand.x - back) * lead_reach - stand.y * lead_reach * 0.4 * (1.0 - _raise)
+	var turned_out := -follower.global_basis.orthonormalized().x + back
 	var follow_elbow := turned_out * follow_reach - stand.y * follow_reach * 0.4 * (1.0 - _raise)
 	return [[lead, frame, from + elbow],
 			[follow, Transform3D(facing, frame.origin), to + follow_elbow]]

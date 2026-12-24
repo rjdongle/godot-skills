@@ -40,7 +40,7 @@ func counter() -> void:
 | `at` | Where on the blocking limb. 1 is the elbow, 2 the wrist. Default 1.7 |
 | `along` | Where on the strike, same scale. Default 1.6 |
 | `guard` | Where the blocking hand points, in the blocker's space. Default: up and inward |
-| `radius` | Both limb thicknesses added, in metres. 0 estimates it. `BodySurface3D.thickness()` measures it |
+| `radius` | Both limb thicknesses added, in metres. 0 uses each limb's own `radii`, a guess until you call `BodySurface3D.measure_limbs([limb, ...])` once per character |
 
 Useful `guard` values: `Vector3.UP` against a hook, `Vector3(-1, 0.2, 0)` for a left arm raised against an overhead strike, `Vector3.DOWN` against a kick or a body shot. For a shin block, pass legs from `IKLimb3D.leg_of()`.
 
