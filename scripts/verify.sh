@@ -41,20 +41,7 @@ else
     fail "Agent extension validation failed — run scripts/check-agent-extensions.sh for details"
 fi
 
-# [1d] references/ directories
-echo ""
-echo "[1d] References directories"
-REF_MISSING=0
-for skill_dir in skills/*/; do
-    skill_name=$(basename "$skill_dir")
-    if [ ! -d "$skill_dir/references" ]; then
-        fail "$skill_name — references/ directory missing"
-        REF_MISSING=$((REF_MISSING+1))
-    fi
-done
-if [ "$REF_MISSING" -eq 0 ]; then
-    pass "All skills have references/ directories"
-fi
+# [1d] references/ is optional. lint-skills.sh checks that linked files exist.
 
 # [2] Package structure
 echo ""
@@ -79,7 +66,8 @@ echo ""
 echo "[4] MCP bridge"
 [ -d "mcp-bridge/godot-mcp-server" ] && pass "MCP server directory exists" || fail "MCP server missing"
 [ -f "mcp-bridge/godot-mcp-server/package.json" ] && pass "MCP server package.json" || fail "MCP server package.json missing"
-[ -d "mcp-bridge/godot-mcp-server/dist" ] && pass "MCP server dist/ built" || fail "MCP server dist/ not built"
+# dist/ is not in Git. The build job of the CI makes it.
+[ -d "mcp-bridge/godot-mcp-server/dist" ] && pass "MCP server dist/ built" || echo "  - MCP server dist/ not built here (npm run build)"
 
 # [5] Examples
 echo ""

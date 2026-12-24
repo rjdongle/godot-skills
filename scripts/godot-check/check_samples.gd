@@ -1,10 +1,10 @@
 extends SceneTree
-## Compiles every GDScript sample and asset of the skills in the Godot that runs this script.
+## Compiles every GDScript sample, shader sample and asset of the skills in the Godot that runs this script.
 ## Started by scripts/check-godot.sh. Arguments: <skills dir> <extension_api.json> <project-names.txt>
 ##
 ## Samples are fragments, so they are completed before compiling: loose statements go into a
 ## function, and names that a real project would define become untyped stubs. What is left
-## over is a sample that cannot work. Prints one "FAIL<tab>file<tab>message" line per problem.
+## over is a sample that cannot work. Shaders are checked when the block has a shader_type. Prints one "FAIL<tab>file<tab>message" line per problem.
 
 const BASES: PackedStringArray = ["Node", "Node3D", "Node2D", "CharacterBody3D", "CharacterBody2D", "RigidBody3D",
 	"Area3D", "Control", "Skeleton3D", "SkeletonModifier3D", "Resource", "SceneTree", "RichTextLabel", "AudioStreamPlayer"]
@@ -26,6 +26,7 @@ var _known := {} # Names that project-names.txt lists for the current skill.
 var _defined := {} # Functions, classes, signals and variables that the current skill defines.
 var _failures := {}
 var _samples := 0
+var _shaders := 0
 
 
 func _initialize() -> void:
@@ -44,7 +45,7 @@ func _initialize() -> void:
 		assets += _check_skill(args[0].path_join(skill), skill)
 	for failure: String in _failures:
 		print("FAIL\t", failure)
-	print("CHECKED\t%d samples, %d script files" % [_samples, assets])
+	print("CHECKED\t%d GDScript samples, %d shader samples, %d script files" % [_samples, _shaders, assets])
 	quit()
 
 
@@ -108,6 +109,7 @@ func _check_skill(dir: String, skill: String) -> int:
 
 func _collect(dir: String, label: String, samples: Array[Array], scripts: PackedStringArray) -> void:
 	var fence := RegEx.create_from_string("(?ms)^```gdscript[^\\n]*\\n(.*?)^```")
+	var shader_fence := RegEx.create_from_string("(?ms)^```(?:glsl|gdshader)[^\\n]*\\n(.*?)^```")
 	for file in DirAccess.get_files_at(dir):
 		var path := dir.path_join(file)
 		if file.ends_with(".gd"):
@@ -115,8 +117,22 @@ func _collect(dir: String, label: String, samples: Array[Array], scripts: Packed
 		elif file.ends_with(".md"):
 			for found in fence.search_all(FileAccess.get_file_as_string(path)):
 				samples.append([label.path_join(file), found.get_string(1)])
+			for found in shader_fence.search_all(FileAccess.get_file_as_string(path)):
+				if found.get_string(1).contains("shader_type "):
+					_check_shader(label.path_join(file), found.get_string(1))
 	for sub in DirAccess.get_directories_at(dir):
 		_collect(dir.path_join(sub), label.path_join(sub), samples, scripts)
+
+
+## Asking for the uniforms compiles the shader, also without a screen.
+func _check_shader(file: String, code: String) -> void:
+	_shaders += 1
+	_log.errors.clear()
+	var shader := Shader.new()
+	shader.code = code
+	shader.get_shader_uniform_list()
+	for error in _log.errors:
+		_fail(file, "shader: %s" % error.text)
 
 
 ## Complete scripts are loaded as they are. check-godot.sh copied them into the project.
@@ -133,7 +149,11 @@ func _check_file(path: String, skill: String) -> void:
 func _check_sample(file: String, code: String) -> void:
 	_check_calls(file, code)
 	code = _use_placeholders(code)
-	var fixed_base := RegEx.create_from_string("(?m)^extends\\b").search(code) != null
+	# The name is not registered here, so references to it become stubs like all project names.
+	code = RegEx.create_from_string("(?m)^class_name \\w+ extends").sub(code, "extends", true)
+	code = RegEx.create_from_string("(?m)^class_name (?=\\w+)").sub(code, "#class_name ", true)
+	code = RegEx.create_from_string("(?m)^@abstract class_name \\w+").sub(code, "@abstract class_name CheckedSample", true)
+	var fixed_base := RegEx.create_from_string("(?m)^(@abstract class_name CheckedSample )?extends\\b").search(code) != null
 	var best: PackedStringArray = []
 	var least := INF
 	for base in (PackedStringArray([""]) if fixed_base else BASES):
@@ -182,8 +202,6 @@ func _complete(code: String, base: String) -> String:
 				if seen[name] > 1: # A "before" and an "after" version in one sample.
 					var keyword := named.get_string(4) + " "
 					line = line.replace(keyword + name, "%s%s_%d" % [keyword, name, seen[name]])
-			if line.begins_with("class_name"):
-				line = "#" + line
 		var clean := strings.sub(line, "", true)
 		for bracket in ["(", "[", "{"]:
 			depth += clean.count(bracket)
@@ -263,10 +281,10 @@ func _is_type_name(name: String) -> bool:
 
 func _stub(source: String, name: String, is_type: bool) -> String:
 	var rules := {
-		"(?m)^extends %s\\b.*$": "extends Node",
-		"\\[%s\\]": "",
+		"(?m)^(@abstract class_name CheckedSample )?extends %s\\b.*$": "$1extends Node",
+		"\\[[^\\[\\]]*\\b%s\\b(\\.\\w+)*(, *[\\w.]+)?\\](?=\\s*(=|,|\\)|:|$|\\n))": "",
 		"(->\\s*)%s\\b(\\.\\w+)*": "$1Variant",
-		"(:\\s*)%s\\b(\\.\\w+)*(?=\\s*(=|,|\\)|:|$|\\n))": "$1Variant",
+		"(:\\s*)%s\\b(\\.\\w+)*(?=\\s*(=|,|\\)|:|$|\\n|in\\b))": "$1Variant",
 		"\\s+as\\s+%s\\b": "",
 		"\\bis\\s+(not\\s+)?%s\\b": "!= null",
 	}

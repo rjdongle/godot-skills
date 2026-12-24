@@ -1,8 +1,8 @@
 #!/bin/bash
-# check-godot.sh — Compile every GDScript sample and run every example in a real Godot
+# check-godot.sh — Compile every GDScript and shader sample and run every example in a real Godot
 # Usage: ./scripts/check-godot.sh [--update] [path/to/godot]
 #   The path can also come from $GODOT. --update rewrites the list of known failures.
-# Not covered: C# and shader samples, and whether a sample does what its text says.
+# Not covered: C# samples (see check-csharp.sh), and whether a sample does what its text says.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -28,7 +28,7 @@ trap 'rm -rf "${WORK:?}"' EXIT
 
 echo "Godot $FOUND"
 echo ""
-echo "[1] GDScript samples and script files"
+echo "[1] GDScript samples, shader samples and script files"
 mkdir "$WORK/project"
 printf 'config_version=5\n[application]\nconfig/name="check"\n[debug]\ngdscript/warnings/enable=false\n' > "$WORK/project/project.godot"
 cp -r skills "$WORK/project/skills"
@@ -48,7 +48,6 @@ for dir in examples/*/; do
     name="$(basename "$dir")"
     [ -f "$dir/project.godot" ] || continue
     cp -r "$dir" "$WORK/$name"
-    rm -f "${WORK:?}/${name:?}/.gdignore"
     # Global classes are registered by the import, so only the run after it counts.
     "$GODOT" --headless --path "$WORK/$name" --import > /dev/null 2>&1 || true
     code=0

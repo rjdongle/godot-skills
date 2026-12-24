@@ -1,16 +1,15 @@
 # Names that samples use but a reader's own project or a named plugin provides.
 # One line per skill: <skill> <name> <name> ...
 # Before adding a name, make sure it is not an engine function that somebody made up.
-godot-brainstorming handle_paused handle_playing
-godot-code-review EventBus handle_event update_animation
-godot-dialog-systems _auto_advance
-godot-gdscript-patterns PlayerData
+godot-code-review EventBus take_damage
+# An autoload that the skill describes
+godot-dialog-systems Dialogue
+godot-gdscript-patterns PlayerData EventBus do_something update_health_bar
 # gdUnit4, and the class under test
-godot-headless-workflow GdUnitTestSuite assert_int assert_signal auto_free scene_runner is_emitted is_equal add take_damage
+godot-headless-workflow GdUnitTestSuite assert_int assert_signal auto_free scene_runner is_emitted is_equal add take_damage scene monitor_signals await_idle_frame Enemy ScoreManager
 godot-input interact_with_target toggle_pause
 # Steam and SteamMultiplayerPeer come from GodotSteam
-godot-networking Steam SteamMultiplayerPeer PlayerInfo _apply_input _process_input get_state_snapshot
-godot-performance create_instance
+godot-networking Steam SteamMultiplayerPeer createLobby
+godot-performance build_mesh see_player
 godot-physics Enemy take_damage
-godot-save-systems _build_save_data _dict_to_save_data
-godot-state-management _handle_attacking _handle_falling _handle_idle _handle_jumping _handle_running _switch_sub_state
+godot-save-systems SaveManager

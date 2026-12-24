@@ -124,18 +124,18 @@ for skill_dir in skills/*/; do
     fi
 done
 
-# [6] Godot version compatibility includes 4.7
+# [6] Godot version compatibility includes 4.8
 echo ""
-echo "[6] Godot 4.7 compatibility declared"
+echo "[6] Godot 4.8 compatibility declared"
 for skill_dir in skills/*/; do
     skill_name=$(basename "$skill_dir")
     skill_md="$skill_dir/SKILL.md"
     [ -f "$skill_md" ] || continue
 
-    if grep -q "godot-4.7" "$skill_md"; then
-        pass "$skill_name — declares Godot 4.7 compatibility"
+    if grep -q "godot-4.8" "$skill_md"; then
+        pass "$skill_name — declares Godot 4.8 compatibility"
     else
-        warn "$skill_name — missing godot-4.7 in compatibility list"
+        warn "$skill_name — missing godot-4.8 in compatibility list"
     fi
 done
 
