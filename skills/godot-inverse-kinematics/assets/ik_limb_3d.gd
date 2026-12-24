@@ -1,8 +1,8 @@
 class_name IKLimb3D
 extends RefCounted
-## One arm (or leg) solved by TwoBoneIK3D, with the end bone oriented by
-## CopyTransformModifier3D. Built in code so it works on any imported rig.
-## Tested with Godot 4.8. Bone names default to Godot's SkeletonProfileHumanoid.
+## Any two-segment limb (arm, leg, wing, insect leg) solved by TwoBoneIK3D, with the end
+## bone oriented by CopyTransformModifier3D. Use create() for any rig. create_arm() is a
+## shortcut for rigs with SkeletonProfileHumanoid bone names. Tested with Godot 4.8.
 ##
 ## Palm frame convention: +Y points along the fingers, +Z points out of the palm.
 
@@ -16,6 +16,8 @@ var target: Node3D ## Where the END BONE (wrist) goes. Prefer set_palm_goal().
 var pole: Node3D ## The elbow or knee bends toward this node.
 var palm := Transform3D.IDENTITY ## Palm frame in end-bone space.
 var influence := 0.0: set = set_influence
+## Turn off for limbs that end in a point, such as insect legs.
+var match_rotation := true: set = set_match_rotation
 
 
 ## [param bend_hint] is the direction the elbow/knee points at rest, in skeleton
@@ -119,7 +121,13 @@ func set_influence(value: float) -> void:
 	influence = clampf(value, 0.0, 1.0)
 	for modifier: SkeletonModifier3D in [ik, orient]:
 		modifier.influence = influence
-		modifier.active = influence > 0.0
+	ik.active = influence > 0.0
+	orient.active = influence > 0.0 and match_rotation
+
+
+func set_match_rotation(value: bool) -> void:
+	match_rotation = value
+	orient.active = influence > 0.0 and match_rotation
 
 
 ## Puts the palm (not the wrist) on a world-space palm frame.

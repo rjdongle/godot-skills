@@ -7,9 +7,11 @@ policy:
 
 when_to_use:
   - "Godot inverse kinematics"
-  - "two characters touching in Godot"
-  - "Godot handshake, high-five or hug"
-  - "Godot character reaching or gripping an object"
-  - "TwoBoneIK3D, FABRIK3D or CCDIK3D"
+  - "Godot foot placement or foot IK"
+  - "Godot character reaching, gripping or aiming"
+  - "procedural walking for spiders or other creatures in Godot"
+  - "tail, tentacle or chain IK in Godot"
+  - "TwoBoneIK3D, FABRIK3D, CCDIK3D or SplineIK3D"
   - "Skeleton2D IK"
+  - "two characters touching in Godot"
   - "Godot IK not working"

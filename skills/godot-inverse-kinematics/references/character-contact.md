@@ -5,6 +5,78 @@ description: How two-character contact works in Godot IK, with hug, skin placeme
 
 # Character Contact
 
+Two characters touching is the hardest common IK case: two skeletons must agree on one point. Read this for handshakes, high-fives, a hand on a shoulder and hugs.
+
+## Quick start (3D)
+
+Copy `../assets/ik_limb_3d.gd`, `../assets/character_contact_3d.gd` and, for closed hands, `../assets/finger_curl_3d.gd` into the project. Requirements: humanoid bone names (set a BoneMap with `SkeletonProfileHumanoid` in the import settings) and a model that faces +Z.
+
+```gdscript
+# Handshake. skeleton_a and skeleton_b are the two characters' Skeleton3D nodes.
+var contact := CharacterContact3D.new()
+
+func shake_hands() -> void:
+    add_child(contact)
+    contact.add_palm_meet(
+            IKLimb3D.create_arm(skeleton_a, "Right"),
+            IKLimb3D.create_arm(skeleton_b, "Right"),
+            CharacterContact3D.Meet.HANDSHAKE) # or HIGH_FIVE
+    contact.broken.connect(func() -> void: print("someone walked away"))
+    if contact.required_stretch() > 0.95:
+        return # Too far apart: walk the characters closer first.
+    contact.begin(0.35)
+    await contact.reached
+    await get_tree().create_timer(1.5).timeout
+    contact.end()
+```
+
+```gdscript
+# Hand on shoulder. Point, normal and fingers are in the touched skeleton's rest space.
+var bone := skeleton_b.find_bone("LeftUpperArm")
+var skin_point := skeleton_b.get_bone_global_rest(bone).origin + Vector3(0, 0.05, 0)
+contact.add_touch(IKLimb3D.create_arm(skeleton_a, "Right"), skeleton_b, "LeftShoulder",
+        skin_point, Vector3.UP, Vector3.FORWARD)
+```
+
+```gdscript
+# Hug. Fits both bodies by reading their meshes. Also copy hug_3d.gd and body_surface_3d.gd.
+func hug(character_b: Node3D, hair: Array[MeshInstance3D]) -> void:
+    var pair := Hug3D.new(skeleton_a, skeleton_b, hair) # About 0.2 s: do it on load and keep it.
+    character_b.global_position = pair.partner_transform().origin
+    character_b.global_rotation = pair.partner_transform().basis.get_euler()
+    var hug_contact := pair.prepare(self)
+    hug_contact.begin(0.6)
+```
+
+Create each limb **once per character** and reuse it. Every call adds modifier nodes.
+
+### Rules that make contact work
+
+If you write your own system, keep these.
+
+1. **Never aim A's hand at B's hand while B's aims at A's.** Each skeleton solves separately, so both chase a stale pose. In testing the hands stayed 11 cm apart. Aim both at one shared anchor that neither owns.
+2. **Compute the anchor from animated poses, late in the frame.** A node with `process_priority = 1000` runs after animation, and modifiers run deferred after it. Both characters then solve from the same data.
+3. **Aim the palm, not the wrist.** The IK end bone is the wrist. Offset the target by the palm.
+4. **Match rotation separately.** `TwoBoneIK3D` positions the hand but does not orient it to the target.
+5. **Check reach first and let go on overstretch.** Out of reach, the arm goes straight and stops short with no error.
+6. **Full contact needs `influence = 1.0`.** Lower values blend bone rotations, so the hand is off the target.
+
+## Quick start (2D)
+
+Copy `../assets/character_contact_2d.gd`.
+
+```gdscript
+var contact := CharacterContact2D.new()
+add_child(contact)
+# Skeleton, upper arm, lower arm, hand (all Bone2D), wrist-to-palm distance, flip elbow.
+contact.add_arm(skeleton_a, upper_a, lower_a, hand_a, 12.0, true)
+contact.add_arm(skeleton_b, upper_b, lower_b, hand_b, 12.0, true)
+contact.meet_halfway(Vector2(0, 25)) # Or contact.touch(torso_b, Vector2(0, -66))
+contact.begin()
+```
+
+Set `flip` so the IK elbow bends the same way as the animation. Mirrored characters (`scale.x = -1`) work and use the same `flip` value.
+
 ## Frame order
 
 1. `AnimationPlayer` / `AnimationTree` write the animated pose.
@@ -36,7 +108,7 @@ limb.palm = Transform3D(CharacterContact3D.palm_basis(fingers_local, palm_normal
 
 ## Hug
 
-A hug depends on body shape more than any other contact, so `Hug3D` measures both meshes instead of using fixed offsets. Copy `assets/hug_3d.gd` and `assets/body_surface_3d.gd` as well.
+A hug depends on body shape more than any other contact, so `Hug3D` measures both meshes instead of using fixed offsets. Copy `../assets/hug_3d.gd` and `../assets/body_surface_3d.gd` as well.
 
 ```gdscript
 var hug: Hug3D # Build once per pair and keep it: it reads both meshes (about 0.2 s).

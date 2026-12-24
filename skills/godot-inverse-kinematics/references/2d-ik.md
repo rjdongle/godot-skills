@@ -1,27 +1,13 @@
 ---
 name: 2d-ik
-description: Skeleton2D IK setup, frame order and limits in Godot 4.8.
+description: Skeleton2D IK for limbs, feet, tails and look-at, with frame order and limits in Godot 4.8.
 ---
 
 # 2D IK
 
 `SkeletonModificationStack2D` and every `SkeletonModification2D` are marked experimental in Godot 4.8. They work, but the API may change.
 
-## One arm
-
-```gdscript
-var ik := SkeletonModification2DTwoBoneIK.new()
-var stack := SkeletonModificationStack2D.new()
-stack.add_modification(ik)
-skeleton.set_modification_stack(stack)
-stack.enabled = true # Off by default.
-ik.target_nodepath = skeleton.get_path_to(target)
-ik.set_joint_one_bone2d_node(skeleton.get_path_to(upper_arm))
-ik.set_joint_two_bone2d_node(skeleton.get_path_to(lower_arm))
-ik.flip_bend_direction = true
-```
-
-Paths are relative to the `Skeleton2D`. The tip of the second bone lands on the target, so the hand bone's origin does too.
+Setting up one limb is in [SKILL.md](../SKILL.md). Paths are relative to the `Skeleton2D`. The tip of the second bone lands on the target, so the origin of the next bone does too.
 
 ## Frame order
 
@@ -34,6 +20,61 @@ Paths are relative to the `Skeleton2D`. The tip of the second bone lands on the 
 | `skeleton.process_priority` higher than the player's | Yes, wherever it sits |
 
 A node that moves targets belongs between them: player 0, targets 100, skeleton 200.
+
+## Feet on the ground
+
+Run this from a node with `process_priority = 100`, between the animation and the skeleton. `ray` is a `RayCast2D` that points down and does not hit the character.
+
+```gdscript
+func plant_foot(ray: RayCast2D, foot: Bone2D, target: Node2D, sole_y: float) -> void:
+    # sole_y is the character's ground level in world space.
+    ray.global_position = Vector2(foot.global_position.x, sole_y - 40.0)
+    ray.force_raycast_update()
+    var offset := 0.0
+    if ray.is_colliding():
+        offset = ray.get_collision_point().y - sole_y
+    target.global_position = foot.global_position + Vector2(0, offset)
+```
+
+`foot.global_position` is the animated position here, so every leg bone must be keyed. Lower the hip bone by the largest downward offset too, or that leg cannot reach.
+
+## Tails and tentacles
+
+```gdscript
+func tail_2d(skeleton: Skeleton2D, bones: Array[Bone2D], target: Node2D) -> void:
+    var chain := SkeletonModification2DFABRIK.new()
+    var stack := SkeletonModificationStack2D.new()
+    stack.add_modification(chain)
+    skeleton.set_modification_stack(stack)
+    stack.enabled = true
+    chain.target_nodepath = skeleton.get_path_to(target)
+    chain.fabrik_data_chain_length = bones.size() # Set before the joints.
+    for i in bones.size():
+        chain.set_fabrik_joint_bone2d_node(i, skeleton.get_path_to(bones[i]))
+```
+
+For a tail that only swings, use `SkeletonModification2DJiggle`.
+
+## Head or turret
+
+```gdscript
+func look_2d(skeleton: Skeleton2D, head: Bone2D, target: Node2D) -> void:
+    var look := SkeletonModification2DLookAt.new()
+    var stack := SkeletonModificationStack2D.new()
+    stack.add_modification(look)
+    skeleton.set_modification_stack(stack)
+    stack.enabled = true
+    look.set_bone2d_node(skeleton.get_path_to(head))
+    look.target_nodepath = skeleton.get_path_to(target)
+    look.set_enable_constraint(true)
+    look.set_constraint_angle_min(deg_to_rad(-60.0))
+    look.set_constraint_angle_max(deg_to_rad(60.0))
+    look.set_constraint_angle_invert(true) # Needed because this range crosses zero.
+```
+
+Angles are wrapped to 0..360 before clamping, so -60..60 is read as 60..300, the opposite of what you want. Invert any range that crosses zero, or it will block the front and allow the back. `CCDIK` joints clamp the same way.
+
+The bone's own angle (`set_bone_angle()`) is the direction that faces the target.
 
 ## Things to know
 
