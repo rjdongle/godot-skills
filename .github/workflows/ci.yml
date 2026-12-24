@@ -13,10 +13,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 20
 
@@ -32,6 +32,22 @@ jobs:
       - name: Run full verification
         run: bash scripts/verify.sh
 
+  godot:
+    name: Samples and examples in Godot 4.8
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Download Godot
+        run: |
+          curl -sSfLo godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          unzip -q godot.zip -d "$RUNNER_TEMP"
+
+      - name: Compile samples and run examples
+        run: bash scripts/check-godot.sh "$RUNNER_TEMP/Godot_v4.8-stable_linux.x86_64"
+
   build-mcp-server:
     name: Build MCP server
     runs-on: ubuntu-latest
@@ -42,10 +58,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 20
 
@@ -64,10 +80,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
-          checkout:
-            lfs: false
+          lfs: false
 
       - name: Check for CRLF in source files
         run: |
