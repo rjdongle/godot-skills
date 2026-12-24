@@ -13,5 +13,7 @@ godot-networking Steam SteamMultiplayerPeer createLobby
 # IKLimb3D, from the skill godot-inverse-kinematics
 godot-jolt-physics arm_of
 godot-performance build_mesh see_player
+# PPFDeformable3D, PPFCloth3D and PPFSoftBody3D come from the PPF Cloth plugin
+godot-soft-body-cloth PPFDeformable3D PPFCloth3D PPFSoftBody3D get_stats get_gpu_problem
 godot-physics Enemy take_damage
 godot-save-systems SaveManager

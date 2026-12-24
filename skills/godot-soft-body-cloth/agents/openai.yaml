@@ -1,0 +1,15 @@
+# OpenAI / Codex CLI extension for godot-soft-body-cloth
+# Safely ignored by other agents per Agent Skills Open Standard
+
+policy:
+  safe: true
+  no_network: true
+
+when_to_use:
+  - "Godot cloth simulation"
+  - "Godot skirt, cape or coat physics"
+  - "Godot soft body collisions, flesh or jiggle"
+  - "PPFCloth3D or PPFSoftBody3D"
+  - "PPF Cloth plugin"
+  - "clothes clipping, tangling or stretching in Godot"
+  - "two soft or clothed characters touching or grappling in Godot"
