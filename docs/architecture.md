@@ -41,7 +41,7 @@ Keep each SKILL.md under 500 lines. Move detailed content to `references/` subdi
 Godot 4.x has multiple minor versions with varying features.
 
 ### Decision
-Target Godot 4.7 as the primary version, but ensure all patterns are compatible with Godot 4.0+. Document version-specific features clearly in each skill.
+Target the latest stable version, currently Godot 4.8, as the primary version, but ensure all patterns are compatible with Godot 4.0+. Document version-specific features clearly in each skill.
 
 ### Consequences
 - **Pros:** Latest features included, forward-compatible baseline

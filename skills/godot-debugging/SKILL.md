@@ -11,6 +11,7 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
@@ -31,14 +32,17 @@ Comprehensive debugging workflow and common issue resolution for Godot 4.x.
 ### print() vs push_error() vs push_warning()
 
 ```gdscript
-# print() — General output, filtered in editor output
+# print() — General output. Arguments are joined without spaces
 print("Debug: position = ", position)
 print("Debug: player health = ", player_health)
 
-# printf-style formatting
-printf("Player %s has %d health", player_name, health)
+# Formatting
+print("Player %s has %d health" % [player_name, health])
+print_rich("[color=green]Saved[/color]")  # BBCode
+prints("a", "b")                          # Separated by spaces
+print_stack()                             # Where was this called from?
 
-# push_error() — Shows in red, includes file and line number
+# push_error() — Shows in the Errors tab with a stack trace. Does not stop the code
 push_error("Failed to load resource: ", resource_path)
 
 # push_warning() — Shows in yellow, non-fatal issues
@@ -49,153 +53,181 @@ var data = load(risky_path)
 if data == null:
     push_error("Could not load resource at: %s" % risky_path)
 
-# Or with ResourceLoader for error codes
-var err, data = ResourceLoader.load_interactive(risky_path)
+# Functions that return an Error are only useful if you look at it
+var err := get_tree().change_scene_to_file("res://level.tscn")
 if err != OK:
-    push_error("Failed to load: %s (error code %d)" % [risky_path, err])
+    push_error("Failed to change scene: %s" % error_string(err))
+
+# assert() — stops in the debugger. Removed from release builds, so never put needed code in it
+assert(player_health >= 0, "Health went negative")
 ```
 
-### Editor Output Window
+### Output Panel
 
-Access via **Window > Debugger** or **Debug > Start Debugging**. The output panel shows:
-- Standard print output (gray)
-- Warnings (yellow)
-- Errors (red) with file/line info
-- Custom logger messages
+The **Output** panel at the bottom of the editor shows prints, warnings and errors, with filters and search. A running game also writes them to `user://logs/godot.log` (Project Settings > Debug > File Logging).
+
+To send messages elsewhere, such as an on-screen console, add your own logger (4.5+):
+
+```gdscript
+class MyLogger extends Logger:
+    # Called from any thread. Do not print or push errors in here
+    func _log_error(_function: String, file: String, line: int, code: String, rationale: String,
+            _editor_notify: bool, _error_type: int, _backtraces: Array[ScriptBacktrace]) -> void:
+        var text := rationale if rationale else code
+        record.call_deferred("%s:%d %s" % [file, line, text])
+
+    func record(_text: String) -> void:
+        pass  # Keep it, show it, send it
+
+func _ready() -> void:
+    OS.add_logger(MyLogger.new())
+```
 
 ## Debugger Panel
 
 ### Built-in Debugger Features
 
-1. **Scene Tree** — Visual tree of current scene with property inspection
-2. **Resources** — List of loaded resources, check for leaks
-3. **Profiler** — CPU and GPU usage breakdown
-4. **Remote Transform** — Edit node properties in running scenes
-5. **Network Profiler** — Monitor multiplayer traffic
+The **Debugger** panel at the bottom has these tabs:
 
-### Remote Debugging
+1. **Stack Trace** — Opens at a breakpoint or error: step, continue, inspect variables
+2. **Errors** — Errors and warnings of the running game, with stack traces
+3. **Evaluator** — Run expressions while the game is paused at a breakpoint
+4. **Profiler** — Time per function
+5. **Visual Profiler** — CPU and GPU time per rendering step
+6. **Monitors** — Graphs of FPS, memory, draw calls, orphan nodes
+7. **Video RAM** — What uses graphics memory
+8. **Misc** — Last clicked control
+9. **Network Profiler** — Multiplayer traffic and RPC counts
 
-```gdscript
-# Connect to remote scene tree from editor
-# When running in debug mode (F6), the editor connects automatically
+Set a breakpoint by clicking left of a line number, or write `breakpoint` in the code.
 
-# Access remote nodes
-func get_remote_node(path: String):
-    var node = get_node(path)  # Works on local and remote
-    return node
-```
+### Inspecting a Running Game
+
+- The **Scene** dock gets a **Remote** tab while the game runs. Select a node there to see and change its live properties.
+- **Debug > Visible Collision Shapes**, **Visible Paths** and **Visible Navigation** draw them in the running game.
+- To debug on another device, use **Debug > Deploy with Remote Debug**, or start an exported debug build with `--remote-debug tcp://<your-ip>:6007`.
 
 ## Profiling Workflow
 
 ### CPU Profiler
 
-```
-Profile > Start Profiling in the editor
-Then view: Profile > CPU Usage or Profile > Frame Time Graph
+**Debugger > Profiler > Start**, play the slow part, then **Stop**. Click the graph to see the functions of that frame.
+
+- **Inclusive** counts what a function calls, **Self** does not. Sort by Self to find the expensive code.
+- **Frame time** should stay under 16.67 ms for 60 FPS
+- **Physics time** counts per tick, 60 per second by default
+
+GDScript runs slower while it is being profiled. Compare numbers with each other, not with a release build.
+
+### Visual Profiler
+
+**Debugger > Visual Profiler** shows CPU and GPU time of shadows, transparency, post-processing and so on. Use it when scripts are fast but frames are slow. Turn off V-Sync first, or waiting looks like work.
+
+### Memory
+
+**Debugger > Monitors** draws memory, object, resource and node counts over time. What grows while you do the same thing again leaks. **Orphan Nodes** are removed from the tree but never freed:
+
+```gdscript
+Node.print_orphan_nodes()  # Debug builds only
 ```
 
-Key metrics:
-- **Frame time** — Should be under 16.67ms for 60fps
-- **Physics FPS** — Should match target (usually 60)
-- **Script time** — Time spent in GDScript/C# code
-- **Draw calls** — Number of GPU draw calls per frame
+The **ObjectDB Profiler** tab (4.6+) compares two snapshots and lists the objects that were added.
 
-### Memory Profiler
+## Running Without the Editor
 
-```
-Profile > Memory Usage
-Check for:
-- Growing resource count over time
-- Unfreed scene instances
-- Large textures not being unloaded
+**Godot ends with exit code 0 after script errors**, for `--import` and for a normal run. In CI and in scripts, search the output:
+
+```bash
+godot --headless --path . --quit-after 300 2>&1 | tee run.log
+grep -E "^(SCRIPT |SHADER |USER )?ERROR:" run.log && echo "FAILED"
 ```
 
-### GPU Profiler
-
-```
-Project Settings > Rendering > Debug > GPU Profiling = On
-Then: Profile > GPU Usage
-```
+`--check-only --script x.gd` reports autoloads as undeclared. That is not an error in the script. See `godot-headless-workflow`.
 
 ## Common Error Patterns & Fixes
 
-### "Script class 'XXX' does not exist in current project"
-- **Cause:** Autoload script reference broken after rename/move
-- **Fix:** Re-add the autoload in Project Settings > Autoload
+### `Could not find type "X" in the current scope.`
+- **Cause:** The `class_name` is missing, misspelled, or the script that has it does not compile
+- **Fix:** Fix the errors in that script first. After changes outside the editor, run `godot --headless --import` so that global classes are found
 
-### "Cannot instantiate non-imported scene: res://..."
-- **Cause:** Scene file not saved or path is incorrect
-- **Fix:** Open the scene in editor and save it, verify path
+### `Node not found: "X" (relative to "...")`
+- **Cause:** Wrong path or renamed node, or access before the node is in the tree
+- **Fix:** Use `@onready`, and unique names (`%HealthBar`) for nodes that may move
 
-### "Invalid get index 'XXX' (on base: 'Node2D')"
-- **Cause:** Accessing a property that doesn't exist on the node
-- **Fix:** Check node type and available properties, use `has_method()` or `is()` checks
+### `Cannot call method 'x' on a null value.`
+- **Cause:** The variable was never set. Often the error above came first
+- **Fix:** Read the first error, not the last. Check exported references in the inspector
 
-### "Failed to connect signal"
-- **Cause:** Method name mismatch or signal doesn't exist
-- **Fix:** Verify signal exists on source node, check method signature matches
+### `Invalid access to property or key 'x' on a base object of type 'Node2D'.`
+- **Cause:** The object is not what you think, or the property does not exist
+- **Fix:** Type the variable (`var enemy: Enemy`), so that the editor finds it before running. Test with `is` or `has_method()`
 
-### Export/Build Errors
+### `Signal 'x' is already connected to given callable ...`
+- **Cause:** Connected in the editor and in code, or `_ready()` code that runs again
+- **Fix:** Keep one of the two, or test `is_connected()` first
 
-| Error | Cause | Fix |
+### `Can't change this state while flushing queries. Use call_deferred() or set_deferred() ...`
+- **Cause:** Adding, removing or disabling collision objects inside a physics callback
+- **Fix:** `shape.set_deferred("disabled", true)` or `add_child.call_deferred(node)`
+
+### Export Errors
+
+| Symptom | Cause | Fix |
 |-------|-------|-----|
-| "Export failed with code -1" | Missing export preset config | Re-create export preset |
-| "Android build failed" | SDK/NDK path wrong | Check Project Settings > Android |
-| "HTML5 export failed" | Emscripten not installed | Install Godot HTML5 export template |
-| "Windows export failed" | MSVC not installed | Install Visual Studio Build Tools |
+| "No export template found at the expected path" | Templates missing or of another version | Editor > Manage Export Templates |
+| Android export fails | Java SDK or Android SDK path not set | Editor Settings > Export > Android |
+| Web build does not start | Opened from disk, or the server lacks the headers that threads need | Use a local web server, or export with Thread Support off |
+| Works in the editor, file not found when exported | Capital letters differ, or the file type is not exported | Match the case exactly; add a filter under Export > Resources |
 
 ## Network Debugging
 
-### Multiplayer API Inspection
+**Debug > Customize Run Instances** starts several copies of the game at once, each with its own arguments.
 
 ```gdscript
-# Check connection status
-print("Connected: ", Network.multiplayer.is_connected_to_server())
-print("Peer count: ", Network.multiplayer.get_peers().size())
+func print_network_state() -> void:
+    print("Me: ", multiplayer.get_unique_id(), "  server: ", multiplayer.is_server())
+    print("Peers: ", multiplayer.get_peers())
+    var peer := multiplayer.multiplayer_peer
+    print("Connected: ", peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED)
 
-# Log RPC calls for debugging
-func _rpc_debug_message(msg):
-    print("[RPC] ", msg)
-
-# Monitor network traffic
-# Use Profile > Network Profiler in the editor
+# Round trip time in milliseconds, with ENet
+func get_ping(peer_id: int = 1) -> float:
+    var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+    return enet.get_peer(peer_id).get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)
 ```
 
-### Lag Compensation Debugging
+RPC errors about a missing node or a different checksum mean that the two sides do not have the same node path or the same `@rpc` functions.
 
-```gdscript
-# Log timing information
-print("Server time: ", get_tree().get_network_unique_id())
-print("Local latency: ", Network.multiplayer.get_connection_status())
-```
+## Version Notes
 
-## Godot 4.7 Debugging Notes
-
-- **Perfetto tracing** — New built-in Android profiler for detailed performance analysis
-- **New editor log improvements** — Better error messages with more context
-- **tween_await() debugging** — Use `await` breakpoints in C# debugger for animation sequences
+- **4.5+**: script backtraces in release builds: Project Settings > Debug > Settings > GDScript > Always Track Call Stacks
+- **4.7+**: each release offers Android export templates with Perfetto tracing built in
+- **4.8**: new warnings: strings used as comments (use `#`), and `@onready var x = $X as Type` (write `@onready var x: Type = $X`)
+- **4.8**: **View Information** and **View Frame Time** also work in the 2D editor viewport
+- **4.8**: `Performance.RENDER_STREAMING_TEXTURE_MEM_USED` shows what texture streaming uses
+- **4.8**: release builds can no longer start the local debugger
 
 ## Debug Utility Functions
 
 ```gdscript
-class_name DebugUtils extends Node
+# The whole tree as text. Also: print_tree()
+func log_tree() -> void:
+    print(get_tree().root.get_tree_string_pretty())
 
-static func draw_rect_debug(rect: Rect2, color: Color, lifetime: float = 0.0):
-    # Draw debug rectangle (use with CanvasItem.draw_rect)
-    pass
+# Draws over the game. Call queue_redraw() when the data changes
+func _draw() -> void:
+    if OS.is_debug_build():
+        draw_rect(Rect2(-16, -16, 32, 32), Color.RED, false)
 
-static func log_tree(node: Node, indent: int = 0):
-    # Print scene tree for debugging
-    var prefix = "  ".repeat(indent)
-    print(prefix + node.name, " (", node.get_class(), ")")
-    for child in node.get_children():
-        log_tree(child, indent + 1)
+# A graph of your own under Debugger > Monitors
+func _enter_tree() -> void:
+    Performance.add_custom_monitor("game/enemies", _count_enemies)
 
-static func check_node_ready(node: Node):
-    # Verify node is ready before accessing children
-    if not node.is_inside_tree():
-        push_error("Node not in tree: ", node.name)
-    return node.is_inside_tree()
+func _exit_tree() -> void:
+    Performance.remove_custom_monitor("game/enemies")
+
+func _count_enemies() -> int:
+    return get_tree().get_node_count_in_group("enemies")
 ```
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
@@ -213,6 +245,7 @@ When the MCP bridge is running (Phase 2), these tools provide live debugging cap
 
 ## References
 
-- [Debugging Guide](references/debugging-workflow.md)
-- [Profiler Deep Dive](references/profiler-guide.md)
-- [Network Debugging](references/network-debug.md)
+- [Overview of debugging tools](https://docs.godotengine.org/en/stable/tutorials/scripting/debug/overview_of_debugging_tools.html)
+- [Debugger panel](https://docs.godotengine.org/en/stable/tutorials/scripting/debug/debugger_panel.html)
+- [The profiler](https://docs.godotengine.org/en/stable/tutorials/scripting/debug/the_profiler.html)
+- [Logging](https://docs.godotengine.org/en/stable/tutorials/scripting/logging.html)

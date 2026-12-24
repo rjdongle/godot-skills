@@ -9,6 +9,7 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
@@ -31,9 +32,9 @@ the editor**. Every change must pass the headless gate before you claim it works
 ## Golden Rules
 
 1. **Never trust an edit you haven't validated headlessly.** A script that looks right but
-   was never parsed is not done.
+   was never parsed is not done. **And never trust the exit code alone**: see below.
 2. **GDScript only** unless the project already uses C# (see `godot-csharp-patterns`). Pin the
-   engine version in the project's `AGENTS.md` (e.g., `Godot 4.7.2 stable, GDScript`).
+   engine version in the project's `AGENTS.md` (e.g., `Godot 4.8 stable, GDScript`).
 3. **Scenes are text** (`.tscn`/`.tres`) — editable by hand *with care*, or better, generated
    by tool scripts. See §Text Asset Safety.
 4. **Never touch `.godot/`** — it's a regenerable cache.
@@ -43,7 +44,7 @@ the editor**. Every change must pass the headless gate before you claim it works
 ## Prerequisites
 
 ```bash
-godot --version          # e.g. 4.7.stable.official — confirm once per machine/session
+godot --version          # e.g. 4.8.stable.official.6b1d9928d. Confirm once per machine/session
 ```
 
 The Godot binary must be on PATH **in the shell you run commands from** (Git Bash on Windows,
@@ -71,6 +72,32 @@ export behavior are **identical across hosts** — projects stay fully portable.
 4. **Signing env vars are the same** on both hosts — just use absolute paths appropriate
    per filesystem in `GODOT_ANDROID_KEYSTORE_PATH`.
 
+## Exit Codes Lie: Read the Output
+
+Measured on Godot 4.8. A gate that only checks the exit code passes broken projects:
+
+| Command | Problem in the project | Exit code |
+|---|---|---|
+| `--import` | A script with a syntax error | **0** |
+| `--quit-after N` | Runtime error, missing node, scene with a missing texture | **0** |
+| `--check-only --script X` | Syntax error in X | 1 |
+| `--check-only --script X` | X uses an autoload by name | **1, although X is fine** |
+| `--export-release` | Unknown preset | 1 |
+| gdUnit4 | A failing test | 100 |
+
+So keep the output and search it. This helper runs Godot and fails on any error it prints:
+
+```bash
+run_godot() {
+  local log; log="$(mktemp)"
+  local code=0
+  godot --headless --path . "$@" 2>&1 | tee "$log" || code=1
+  if grep -qE "^(SCRIPT |SHADER |USER )?ERROR:" "$log"; then code=1; fi
+  rm -f "$log"
+  return "$code"
+}
+```
+
 ## The Core Loop
 
 ```
@@ -79,7 +106,7 @@ edit (.gd / .tscn / project settings)
   → parse check            (every changed script)
   → unit tests             (gdUnit4, see references/testing.md)
   → smoke run              (boot the game headlessly for N frames)
-  → commit                 (only when everything above exits 0)
+  → commit                 (only when everything above printed no error)
   → export                 (when feature-complete; see references/exporting.md)
 ```
 
@@ -90,8 +117,9 @@ godot --headless --path . --import
 ```
 
 Imports all resources, generates `.godot/` cache, resolves UIDs, and reports load errors.
-Run this before anything else in a fresh clone, and whenever you added textures/scenes/fonts.
-Exit code ≠ 0 means broken resources — fix before continuing.
+Run this before anything else in a fresh clone, and whenever you added textures, scenes, fonts
+or a `class_name`. Without it, global classes are unknown and correct scripts fail to parse.
+Errors only appear in the output; the exit code stays 0.
 
 ### Step 2 — Parse-check changed scripts
 
@@ -99,8 +127,20 @@ Exit code ≠ 0 means broken resources — fix before continuing.
 godot --headless --check-only --script res://scripts/player.gd
 ```
 
-Syntax + basic type checking without executing. Fast enough to run per-edit. Note: it does
-NOT catch broken node paths, missing autoloads, or runtime type errors — those need steps 3–4.
+Syntax and type checking without executing. Fast enough to run per edit. It does NOT catch
+broken node paths or runtime type errors: those need steps 3–4.
+
+It loads no autoloads, so a script that uses one by name (`GameManager.score`) is reported as
+`Identifier "GameManager" not declared`. Check such scripts with the smoke run, or load them from a script that runs inside the project,
+where autoloads are known:
+
+```gdscript
+# godot --headless --path . -s res://tools/check.gd
+extends SceneTree
+
+func _initialize() -> void:
+	quit(0 if load("res://scripts/player.gd") else 1)  # null when it does not compile
+```
 
 ### Step 3 — Unit tests (gdUnit4)
 
@@ -108,13 +148,16 @@ Standardize every project on [gdUnit4](https://github.com/MikeSchulze/gdUnit4). 
 `res://tests/`; suites extend `GdUnitTestSuite`. Run from the project root:
 
 ```bash
-# Windows
-addons/gdUnit4/runtest.cmd -a res://tests --continue
+export GODOT_BIN="$(command -v godot)"      # The runner needs the full path
 # Linux/macOS
-./addons/gdUnit4/runtest.sh -a res://tests --continue
+./addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests -c
+# Windows
+addons\gdUnit4\runtest.cmd --headless --ignoreHeadlessMode -a res://tests -c
 ```
 
-Non-zero exit = failures (CI-safe). HTML/XML reports land in `res://reports/`.
+gdUnit4 7.0.0 runs on Godot 4.8. `-c` continues after the first failure.
+
+Exit code 0 = passed, 100 = failures, 101 = warnings. HTML and XML reports land in `res://reports/`.
 Full patterns — assertions, async tests, parametrized cases — in `references/testing.md`.
 
 ### Step 4 — Smoke run
@@ -125,8 +168,8 @@ Boot the real game headlessly and let it tick a bounded number of frames:
 godot --headless --path . --quit-after 300   # ~300 frames of main scene
 ```
 
-Runtime errors (bad autoload order, missing nodes, signal typos) print here and fail loudly.
-For deeper checks (instantiate specific scenes, assert state), use a SceneTree driver script:
+Runtime errors (bad autoload order, missing nodes, signal typos) print here, **but the game keeps
+running and exits with 0**. Search the output for `ERROR:`. For deeper checks (instantiate specific scenes, assert state), use a SceneTree driver script:
 
 ```gdscript
 # tools/smoke_test.gd — instantiate target scenes, tick frames, assert they survive
@@ -162,16 +205,38 @@ godot --headless --path . -s res://tools/smoke_test.gd
 
 ```bash
 #!/usr/bin/env bash
-# verify.sh — the agent gate. Run after EVERY batch of edits. All steps must exit 0.
-set -e
-godot --headless --path . --import
-for f in $(git diff --name-only HEAD | grep '\.gd$'); do
-  godot --headless --check-only --script "res://${f#*/}" || exit 1
-done
-addons/gdUnit4/runtest.cmd -a res://tests --continue      # Linux/macOS: runtest.sh
-godot --headless --path . --quit-after 300
-echo "ALL CHECKS PASSED"
+# verify.sh: the agent gate. Run after every batch of edits.
+set -uo pipefail
+GODOT="${GODOT:-godot}"
+export GODOT_BIN="$(command -v "$GODOT")"
+failed=0
+
+check() {  # check <name> <arguments for godot>
+  local name="$1"; shift
+  local log; log="$(mktemp)"
+  local code=0
+  "$GODOT" --headless --path . "$@" > "$log" 2>&1 || code=$?
+  # Godot exits with 0 after script errors, so the output decides
+  if [ "$code" -ne 0 ] || grep -qE "^(SCRIPT |SHADER |USER )?ERROR:" "$log"; then
+    echo "FAILED: $name"; grep -E -A3 "ERROR:" "$log" | head -40; failed=1
+  else
+    echo "ok: $name"
+  fi
+  rm -f "$log"
+}
+
+check "import" --import
+check "smoke run" --quit-after 300
+if [ -d addons/gdUnit4 ]; then
+  ./addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests -c || failed=1
+fi
+
+[ "$failed" -eq 0 ] && echo "ALL CHECKS PASSED"
+exit "$failed"
 ```
+
+The first import of a fresh clone may print errors that disappear once everything is imported.
+If so, run it twice and judge the second run.
 
 ## Text Asset Safety (.tscn / .tres)
 
@@ -184,6 +249,9 @@ Scenes and resources are plain text — readable, diffable, mergeable. Rules:
 | Add `[node]` blocks mirroring existing syntax exactly | Reference resources by UID you haven't seen |
 | Prefer generating scenes via a tool script (below) | Hand-write complex nested scenes from scratch |
 | Let Godot regenerate paths after moving files (`--import`) | Edit anything under `.godot/` |
+
+Since Godot 4.8, nested objects in text resources are written with one property per line. Files last
+saved by an older version change more than expected on the first save: do that in a commit of its own.
 
 Since Godot 4.4, scripts carry `.uid` sidecars and `ext_resource` entries may point at
 `uid://…`. If both `uid` and `path` exist, either resolving is fine — **keep the `path`
@@ -246,15 +314,15 @@ Details, debugging exports (`--export-debug`), and the store-submission checklis
 ## Mobile Quick Checklist
 
 - Stretch mode `canvas_items` + portrait/landscape locked in `project.godot`
-- Touch input: enable "Emulate Mouse From Touch"; consider Godot 4.7's `VirtualJoystick`
-- Respect notches/safe areas (get visible rect from viewport, anchor UI inside it)
+- Touch input: "Emulate Mouse From Touch" is on by default; use `VirtualJoystick` (4.7+)
+- Respect notches: `DisplayServer.get_display_safe_area()`, see `godot-ui`
 - Budget: mid-range phone should hold 60 fps — profile with `godot-performance` skill before shipping
 - Min versions when using the RevenueCat plugin below: iOS 15+, Android SDK 24+
 
 ## In-App Purchases (RevenueCat)
 
 Use the community **Godotx RevenueCat** plugin (MIT; wraps the official RC iOS/Android SDKs;
-built against Godot 4.7-stable). Condensed flow — full playbook in `references/revenuecat.md`:
+built against Godot 4.7-stable; check for a 4.8 release first). Condensed flow — full playbook in `references/revenuecat.md`:
 
 1. Install via AssetLib ("Godotx RevenueCat") → gives `addons/`, `ios/plugins/`, `android/plugins/`
 2. Enable the plugin **per export preset**; Android additionally needs **Gradle Build ON**
@@ -266,6 +334,14 @@ built against Godot 4.7-stable). Condensed flow — full playbook in `references
 ⚠️ Verify exact method names against the addon's own README/API reference at integration
 time — don't guess API surface (see failure modes below).
 
+## New in 4.8
+
+- **Android setup without a manual**: the editor installs the Java and Android SDKs, **Project > Setup Android Build**. On a machine without a screen, install them yourself and point the editor settings at them
+- **`res://android/build` has a new layout.** After upgrading, install the build template again (`--install-android-build-template` together with an export command)
+- **C#**: build machines need the .NET 10 SDK. Build with `--build-solutions --quit`
+- **macOS** exports can contain one architecture instead of both
+- **Android Archive (AAR)** export, to embed the game in another app
+
 ## Agent Failure Modes (catch these in review)
 
 | Failure mode | Symptom | Gate |
@@ -276,6 +352,7 @@ time — don't guess API surface (see failure modes below).
 | **Autoload order bugs** | Singleton accessed before init in `_init()` | Move access to `_ready()`; smoke run catches it |
 | **Wrong callback** | Game logic in `_process()` that needs physics ticks | Use `_physics_process()` for movement/forces (`godot-physics` skill) |
 | **Signal leaks** | Connections to freed nodes; crashes on scene change | Connect in `_ready()`, disconnect or use `CONNECT_ONE_SHOT`; review with `godot-code-review` skill |
+| **Trusting exit codes** | "All checks passed" on a broken project | Search the output for `ERROR:` |
 | **Guessed external APIs** | Hallucinated plugin/engine methods | Only cite APIs found in the project's addons/docs or verified via `--check-only` passing |
 
 ## Editor vs Headless — When To Use Which

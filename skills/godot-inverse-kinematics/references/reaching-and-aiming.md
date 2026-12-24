@@ -59,7 +59,7 @@ look.duration = 0.3 # Eases when the target changes or is cleared.
 
 `forward_axis` defaults to the bone's +Z. If the head turns the wrong way, the bone's forward is another axis.
 
-Clear with `look.target_node = NodePath()` and the head eases back. Do not free the modifier while `is_interpolating()` is true.
+Clear with `look.target_node = NodePath()` and the head eases back. Do not free the modifier while `is_interpolating()` is true (4.8; earlier versions return the opposite, so compare `get_interpolation_remaining()` with 0 there).
 
 For a natural turn, spread it: one `LookAtModifier3D` each on chest, neck and head, in that order, with `influence` around 0.2, 0.5 and 1.0.
 

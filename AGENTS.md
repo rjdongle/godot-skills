@@ -156,6 +156,7 @@ These files are **safely ignored** by agents that don't recognize them. They fol
 | Skill Version | Godot Version | Notes |
 |--------------|---------------|-------|
 | 0.1.0 | 4.0 - 4.7 | Initial release, targets Godot 4.7 features |
+| Unreleased | 4.0 - 4.8 | Targets Godot 4.8. All samples compile in 4.8 |
 | TBD | 5.0+ | Future compatibility updates |
 
 ## Cross-Agent Testing

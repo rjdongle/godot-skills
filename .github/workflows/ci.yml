@@ -48,6 +48,22 @@ jobs:
       - name: Compile samples and run examples
         run: bash scripts/check-godot.sh "$RUNNER_TEMP/Godot_v4.8-stable_linux.x86_64"
 
+  csharp:
+    name: C# samples against Godot 4.8
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Compile samples
+        run: bash scripts/check-csharp.sh
+
   build-mcp-server:
     name: Build MCP server
     runs-on: ubuntu-latest

@@ -1,99 +1,238 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://scripts/game_controller.gd" id="1_ctrl"]
 [ext_resource type="Script" path="res://scripts/player.gd" id="2_player"]
 [ext_resource type="Script" path="res://scripts/collectible.gd" id="3_collectible"]
+[ext_resource type="Script" path="res://scripts/npc.gd" id="4_npc"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="5_hud"]
 
-[node name="Main" type="Node"]
+[sub_resource type="CircleShape2D" id="Shape_body"]
+radius = 16.0
+
+[sub_resource type="CircleShape2D" id="Shape_reach"]
+radius = 48.0
+
+[sub_resource type="RectangleShape2D" id="Shape_collectible"]
+size = Vector2(16, 16)
+
+[sub_resource type="RectangleShape2D" id="Shape_horizontal"]
+size = Vector2(960, 10)
+
+[sub_resource type="RectangleShape2D" id="Shape_vertical"]
+size = Vector2(10, 640)
+
+[node name="Main" type="Node2D"]
 script = ExtResource("1_ctrl")
 
-[node name="Player" type="CharacterBody2D" parent="."]
+[node name="Walls" type="StaticBody2D" parent="."]
+collision_layer = 8
+collision_mask = 0
+
+[node name="Top" type="CollisionShape2D" parent="Walls"]
+position = Vector2(480, 5)
+shape = SubResource("Shape_horizontal")
+
+[node name="TopVisual" type="ColorRect" parent="Walls"]
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 960.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(0.35, 0.35, 0.4, 1)
+
+[node name="Bottom" type="CollisionShape2D" parent="Walls"]
+position = Vector2(480, 635)
+shape = SubResource("Shape_horizontal")
+
+[node name="BottomVisual" type="ColorRect" parent="Walls"]
+offset_left = 0.0
+offset_top = 630.0
+offset_right = 960.0
+offset_bottom = 640.0
+mouse_filter = 2
+color = Color(0.35, 0.35, 0.4, 1)
+
+[node name="Left" type="CollisionShape2D" parent="Walls"]
+position = Vector2(5, 320)
+shape = SubResource("Shape_vertical")
+
+[node name="LeftVisual" type="ColorRect" parent="Walls"]
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 10.0
+offset_bottom = 640.0
+mouse_filter = 2
+color = Color(0.35, 0.35, 0.4, 1)
+
+[node name="Right" type="CollisionShape2D" parent="Walls"]
+position = Vector2(955, 320)
+shape = SubResource("Shape_vertical")
+
+[node name="RightVisual" type="ColorRect" parent="Walls"]
+offset_left = 950.0
+offset_top = 0.0
+offset_right = 960.0
+offset_bottom = 640.0
+mouse_filter = 2
+color = Color(0.35, 0.35, 0.4, 1)
+
+[node name="Gem" type="Area2D" parent="."]
+position = Vector2(300, 250)
+collision_layer = 4
+script = ExtResource("3_collectible")
+item_name = "gem"
+quantity = 1
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Gem"]
+shape = SubResource("Shape_collectible")
+
+[node name="Visual" type="ColorRect" parent="Gem"]
+offset_left = -8.0
+offset_top = -8.0
+offset_right = 8.0
+offset_bottom = 8.0
+mouse_filter = 2
+color = Color(1, 0.8, 0, 1)
+
+[node name="Label" type="Label" parent="Gem"]
+offset_left = -50.0
+offset_top = -34.0
+offset_right = 50.0
+offset_bottom = -10.0
+horizontal_alignment = 1
+
+[node name="Ruby" type="Area2D" parent="."]
+position = Vector2(600, 450)
+collision_layer = 4
+script = ExtResource("3_collectible")
+item_name = "ruby"
+quantity = 2
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Ruby"]
+shape = SubResource("Shape_collectible")
+
+[node name="Visual" type="ColorRect" parent="Ruby"]
+offset_left = -8.0
+offset_top = -8.0
+offset_right = 8.0
+offset_bottom = 8.0
+mouse_filter = 2
+color = Color(1, 0.3, 0.3, 1)
+
+[node name="Label" type="Label" parent="Ruby"]
+offset_left = -50.0
+offset_top = -34.0
+offset_right = 50.0
+offset_bottom = -10.0
+horizontal_alignment = 1
+
+[node name="Merchant" type="CharacterBody2D" parent="."]
+position = Vector2(700, 200)
+collision_layer = 2
+collision_mask = 8
+motion_mode = 1
+script = ExtResource("4_npc")
+patrol_points = Array[Vector2]([Vector2(700, 200), Vector2(820, 200)])
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Merchant"]
+shape = SubResource("Shape_body")
+
+[node name="Visual" type="ColorRect" parent="Merchant"]
+offset_left = -16.0
+offset_top = -16.0
+offset_right = 16.0
+offset_bottom = 16.0
+mouse_filter = 2
+color = Color(0.5, 0.8, 0.3, 1)
+
+[node name="Player" type="CharacterBody2D" parent="." groups=["player"]]
 position = Vector2(480, 320)
+collision_mask = 10
+motion_mode = 1
 script = ExtResource("2_player")
 
-[node name="Sprite2D" type="ColorRect" parent="Player"]
-size = Vector2(32, 32)
-color = Color(0.2, 0.6, 1.0, 1.0)
-
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Player"]
+shape = SubResource("Shape_body")
 
-[node name="Collectible1" type="Area2D" parent="."]
-position = Vector2(300, 200)
-script = ExtResource("3_collectible")
+[node name="Visual" type="ColorRect" parent="Player"]
+offset_left = -16.0
+offset_top = -16.0
+offset_right = 16.0
+offset_bottom = 16.0
+mouse_filter = 2
+color = Color(0.2, 0.6, 1, 1)
 
-[node name="Sprite2D" type="ColorRect" parent="Collectible1"]
-size = Vector2(16, 16)
-color = Color(1.0, 0.8, 0.0, 1.0)
+[node name="Reach" type="Area2D" parent="Player"]
+collision_layer = 0
+collision_mask = 2
 
-[node name="Label" type="Label" parent="Collectible1"]
-offset_left = -20.0
-offset_top = -40.0
-offset_right = 36.0
-offset_bottom = -20.0
-text = "1x gem"
-
-[node name="Collectible2" type="Area2D" parent="." instance=ExtResource("3_collectible")]
-position = Vector2(600, 400)
-
-[node name="Sprite2D" type="ColorRect" parent="Collectible2"]
-size = Vector2(16, 16)
-color = Color(1.0, 0.3, 0.3, 1.0)
-
-[node name="Label" type="Label" parent="Collectible2"]
-offset_left = -20.0
-offset_top = -40.0
-offset_right = 36.0
-offset_bottom = -20.0
-text = "2x ruby"
-
-[node name="Walls" type="StaticBody2D" parent="."]
-
-[node name="TopWall" type="CollisionShape2D" parent="Walls"]
-position = Vector2(480, 0)
-shape = BoxShape2D(set={
-"size": Vector2(960, 10)
-})
-
-[node name="BottomWall" type="CollisionShape2D" parent="Walls"]
-position = Vector2(480, 650)
-shape = BoxShape2D(set={
-"size": Vector2(960, 10)
-})
-
-[node name="LeftWall" type="CollisionShape2D" parent="Walls"]
-position = Vector2(0, 325)
-shape = BoxShape2D(set={
-"size": Vector2(10, 650)
-})
-
-[node name="RightWall" type="CollisionShape2D" parent="Walls"]
-position = Vector2(970, 325)
-shape = BoxShape2D(set={
-"size": Vector2(10, 650)
-})
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Player/Reach"]
+shape = SubResource("Shape_reach")
 
 [node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("5_hud")
 
-[node name="InventoryUI" type="PanelContainer" parent="HUD"]
-anchors_preset = 2
-anchors_left = 0.0
-anchors_top = 0.0
-anchors_right = 1.0
-anchors_bottom = 0.0
-anchors_offset_left = 0.0
-anchors_offset_top = 0.0
-anchors_offset_right = -200.0
-anchors_offset_bottom = 80.0
+[node name="Panel" type="PanelContainer" parent="HUD"]
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 40.0
+offset_bottom = 40.0
+mouse_filter = 2
 
-[node name="VBoxContainer" type="VBoxContainer" parent="HUD/InventoryUI"]
+[node name="Column" type="VBoxContainer" parent="HUD/Panel"]
 layout_mode = 2
 theme_override_constants/separation = 5
 
-[node name="TitleLabel" type="Label" parent="HUD/InventoryUI/VBoxContainer"]
+[node name="TitleLabel" type="Label" parent="HUD/Panel/Column"]
+layout_mode = 2
 text = "Minimal RPG Demo"
 
-[node name="ItemCountLabel" type="Label" parent="HUD/InventoryUI/VBoxContainer"]
+[node name="HelpLabel" type="Label" parent="HUD/Panel/Column"]
+layout_mode = 2
+text = "Move: WASD, arrows or stick
+Talk: E    Pause: P"
+
+[node name="CountLabel" type="Label" parent="HUD/Panel/Column"]
+layout_mode = 2
 text = "Items: 0"
 
-[node name="InstructionsLabel" type="Label" parent="HUD/InventoryUI/VBoxContainer"]
-text = "WASD to move | Walk into colored squares to collect"
+[node name="ItemList" type="VBoxContainer" parent="HUD/Panel/Column"]
+layout_mode = 2
+
+[node name="DialogueLabel" type="Label" parent="HUD"]
+visible = false
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -80.0
+offset_bottom = -24.0
+grow_horizontal = 2
+grow_vertical = 0
+horizontal_alignment = 1
+
+[node name="PauseLabel" type="Label" parent="HUD"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_font_sizes/font_size = 48
+text = "Paused"
+
+[node name="Joystick" type="VirtualJoystick" parent="HUD"]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -224.0
+offset_right = 224.0
+offset_bottom = -24.0
+grow_vertical = 0
+action_left = &"move_left"
+action_right = &"move_right"
+action_up = &"move_up"
+action_down = &"move_down"

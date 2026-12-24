@@ -157,4 +157,5 @@ skeleton.skeleton_updated.connect(func() -> void:
 | 2D IK does nothing | The `AnimationPlayer` runs after the `Skeleton2D`. Raise the skeleton's `process_priority` |
 | 2D limb goes straight and overshoots | Bone lengths are wrong. See the 2D reference |
 | Arm springs back to the animation | The target node was freed. No error is raised |
+| Limits wander with the animation | They count from the animated pose. To count from the rest pose, set `use_rest_for_limitation` on `LookAtModifier3D`, or `set_joint_use_rest_for_limitation()` on chains (4.8) |
 | Head turns half as far as expected | `LookAtModifier3D` symmetric limits are the total range: 90° means 45° each side |

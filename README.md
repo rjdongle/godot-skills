@@ -2,7 +2,7 @@
 
 **Godot game development skills for AI coding agents.**
 
-A complete, distributable, open-source skill package providing domain knowledge, best practices, and patterns for Godot 4.x game development with full Godot 4.7 feature coverage. Compatible with pi-agent and 30+ other coding agents via the [Agent Skills Open Standard](https://agentskills.io).
+A complete, distributable, open-source skill package providing domain knowledge, best practices, and patterns for Godot 4.x game development with full Godot 4.8 feature coverage. Compatible with pi-agent and 30+ other coding agents via the [Agent Skills Open Standard](https://agentskills.io).
 
 ## Quick Start
 
@@ -26,36 +26,50 @@ pi install ./path/to/godot-skills -l
 
 | Skill | Description |
 |-------|-------------|
-| **godot-project-setup** | Scaffold a new Godot 4.x project with proper folder structure, .gdignore, export presets, and GDScript/C# initialization |
-| **godot-brainstorming** | Architecture decision patterns for different game genres, scene organization strategies, state machines, network architecture |
-| **godot-gdscript-patterns** | GDScript best practices: node composition, typed signals, scene instantiation, resource management, singletons, event buses |
-| **godot-csharp-patterns** | C# Mono patterns: Export attributes, signal handling, performance optimization, GDExtension interop |
-| **godot-code-review** | Common pitfalls, performance checklist, code style guidelines, memory management, signal leak detection |
-| **godot-debugging** | Debugging workflow, common error patterns, profiling, network debugging, export/build troubleshooting |
-| **godot-headless-workflow** | AI-agent development loop without the editor: headless validation (`--check-only`), import gate, gdUnit4 testing, safe text-scene editing, CLI export pipeline (Android/iOS), mobile checklist, RevenueCat plugin integration |
-| **godot-47-migration** | Step-by-step migration from Godot 4.x to 4.7: HDR, Steam Frame, AreaLight3D, VirtualJoystick, tween_await(), Perfetto tracing |
-| **godot-physics** | Physics systems: collision layers/masks, rigid body dynamics, character controllers (CharacterBody2D/3D), area triggers, physics interpolation |
-| **godot-animation** | Animation systems: AnimationPlayer vs AnimationTree, state machines, blend spaces (1D/2D/directional), root motion, tween_await() |
+| **godot-project-setup** | Scaffold a new Godot 4.x project: folder structure, project settings of a new 4.8 project, version control files, export presets, GDScript or C# |
+| **godot-brainstorming** | Architecture decisions per genre, scene organization, choosing renderer, physics engine and network model |
+| **godot-architecture** | Composition, autoloads, dependency injection, loading scenes and scaling a project |
+| **godot-gdscript-patterns** | GDScript best practices: node composition, typed signals, scene instantiation, resources, singletons, event buses |
+| **godot-csharp-patterns** | C# patterns: .NET 10 setup, exports, signals, async, performance, interop with GDScript and GDExtension |
+| **godot-state-management** | Enum states, state machines, hierarchical states and behavior trees |
+| **godot-code-review** | Common pitfalls, performance checklist, code style, memory management, warnings worth turning on |
+| **godot-debugging** | Debugging workflow, common errors and their fixes, profiling, network debugging, export troubleshooting |
+| **godot-headless-workflow** | Development loop without the editor for agents and CI: checks that catch what exit codes hide, gdUnit4, safe scene editing, Android/iOS export, RevenueCat |
+| **godot-47-migration** | Upgrading to 4.7: breaking changes, changed defaults, new features |
+| **godot-48-migration** | Upgrading to 4.8: breaking changes, .NET 10, the Android build layout, new features |
+| **godot-physics** | Collision layers/masks, rigid bodies, character controllers, areas, interpolation, queries without garbage (4.8) |
+| **godot-animation** | AnimationPlayer and AnimationTree, state machines, blend spaces, observers (4.8), root motion, tweens |
 | **godot-inverse-kinematics** | IK for any rig in 3D and 2D, Godot 4.6+ (tested on 4.8): solver choice, foot placement, reaching, aiming, legged creatures, tails, two-character contact (hug, sparring, dancing, carrying, wrestling), hair and clothing that stay clear, silent-failure checks |
-| **godot-ui** | UI systems: Control hierarchy, containers and layout modes, themes, RichTextLabel, PopupMenu search, control offset transforms (4.7) |
-| **godot-performance** | Performance optimization: profiling workflow, memory management, instancing/LOD, draw calls, mobile optimization, Perfetto tracing |
-| **godot-networking** | Networking and multiplayer: RPC system, authority models, replication patterns (rpc/rset/rset_group), lag compensation, Steam Frame |
+| **godot-input** | Input map, polling and events, gamepads with touchpad and gyro, remapping, touch and VirtualJoystick |
+| **godot-ui** | Containers, themes and theme sounds (4.8), focus and gamepad navigation, text that fits, drag and drop, accessibility |
+| **godot-audio** | Players and buses, spatial audio, randomization, dynamic music, menu sounds (4.8), subtitles |
+| **godot-shaders-vfx** | Shaders, particles, trails, decals, screen effects and compositor effects |
+| **godot-i18n** | CSV and gettext translations, plurals, right-to-left text, fonts, language choice |
+| **godot-dialog-systems** | Dialogue data, branching, typewriter effect, voice and portraits |
+| **godot-inventory-economy** | Items as resources, stacks, equipment, drag and drop, fuzzy search (4.8), shops |
+| **godot-save-systems** | Safe files, versions and migration, corruption recovery, cloud saves |
+| **godot-performance** | Measuring, draw calls, LOD, MultiMesh, pooling, threads, texture streaming (4.8), mobile |
+| **godot-networking** | RPCs, server authority, spawner and synchronizer, prediction, lag compensation, dedicated servers, Steam add-ons |
 
-## Godot 4.7 Feature Coverage
+## Godot 4.8 Feature Coverage
 
-All skills include up-to-date coverage of Godot 4.7 features:
+The skills target Godot 4.8 and mark what needs a newer version than 4.0. New in 4.8 and covered:
 
-- HDR output settings and configuration
-- Steam Frame integration
-- New AreaLight3D node support
-- VirtualJoystick for mobile development
-- `tween_await()` for animation sequences
-- Collapsible animation tracks
-- PopupMenu search functionality
-- Control offset transforms for UI animation
-- Perfetto tracing for Android profiling
-- Nearest-neighbor viewport scaling
-- DrawableTexture2D for dynamic textures
+- GUI sounds in themes, text that shrinks to fit, better gamepad navigation in menus
+- AnimationTree observers, Makima interpolation, scaling single bones
+- Physics queries without garbage, joint target rotations with Jolt
+- Texture streaming, contact shadows and the new shadow settings
+- Gamepad touchpads, self-calibrating gyro, long press
+- Preferred languages, plural forms in spin boxes, `FuzzySearch`
+- C# on .NET 10, the new Android build layout and SDK setup
+- New GDScript warnings
+
+Every GDScript, shader and C# sample is compiled against Godot 4.8 in CI, and every example project runs:
+
+```bash
+./scripts/check-godot.sh /path/to/godot   # GDScript, shaders, examples
+./scripts/check-csharp.sh                 # C#, needs the .NET 10 SDK
+```
 
 ## MCP Bridge (Phase 2 — Optional)
 
@@ -174,53 +188,19 @@ godot-skills/
 ├── LICENSE                # MIT License
 ├── docs/
 │   ├── architecture.md    # Design decisions and ADRs
-│   ├── migration-4.7.md   # Godot 4.7 migration guide
 │   └── contributing.md    # Contributor guide
-├── skills/
-│   ├── godot-project-setup/
-│   │   ├── SKILL.md
-│   │   └── references/
-│   ├── godot-brainstorming/
-│   │   ├── SKILL.md
-│   │   └── references/
-│   ├── godot-gdscript-patterns/
-│   │   ├── SKILL.md
-│   │   └── references/
-│   ├── godot-csharp-patterns/
-│   │   ├── SKILL.md
-│   │   └── references/
-│   ├── godot-code-review/
-│   │   ├── SKILL.md
-│   │   └── references/
-│   ├── godot-debugging/
-│   │   ├── SKILL.md
-│   │   └── references/
-│   └── godot-47-migration/
+├── skills/                # One folder per skill
+│   └── godot-<name>/
 │       ├── SKILL.md
-│       └── references/
-│   ├── godot-physics/
-│   │   ├── SKILL.md
-│   │   └── references/
-│   ├── godot-animation/
-│   │   ├── SKILL.md
-│   │   └── references/
-│   ├── godot-inverse-kinematics/
-│   │   ├── SKILL.md
-│   │   ├── assets/
-│   │   ├── scripts/
-│   │   └── references/
-│   ├── godot-ui/
-│   │   ├── SKILL.md
-│   │   └── references/
-│   ├── godot-performance/
-│   │   ├── SKILL.md
-│   │   └── references/
-│   └── godot-networking/
-│       ├── SKILL.md
-│       └── references/
+│       ├── agents/        # Settings for single agents
+│       ├── references/    # Details, loaded when needed (some skills)
+│       ├── assets/        # Scripts to copy into a game (some skills)
+│       └── scripts/       # Tools (some skills)
 ├── scripts/
-│   ├── new-godot-project.sh
-│   └── validate-gdscript.gd
+│   ├── new-godot-project.sh   # New Godot 4.8 project
+│   ├── validate-gdscript.gd   # Compiles all scripts of a Godot project
+│   ├── check-godot.sh         # Compiles the samples, runs the examples
+│   └── check-csharp.sh        # Compiles the C# samples
 ├── mcp-bridge/            # Phase 2: Optional MCP server
 │   ├── README.md
 │   ├── godot-mcp-server/

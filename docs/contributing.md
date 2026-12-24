@@ -72,7 +72,8 @@ Detailed content that would exceed the 500-line SKILL.md limit.
 - [ ] SKILL.md body is under 500 lines
 - [ ] References are in `references/` subdirectory
 - [ ] All relative paths resolve correctly
-- [ ] Godot 4.7 features documented where applicable
+- [ ] Godot 4.8 features documented where applicable
+- [ ] `scripts/check-godot.sh` and `scripts/check-csharp.sh` pass
 - [ ] Cross-platform considerations noted (Windows paths, etc.)
 
 ## Making Changes to Existing Skills
@@ -87,7 +88,7 @@ Detailed content that would exceed the 500-line SKILL.md limit.
 
 - Keep PRs focused (one skill or one topic per PR)
 - Update relevant docs if changing patterns
-- Include Godot 4.7 notes for new features covered
+- Include Godot 4.8 notes for new features covered
 - Run `pi --skill ./skills/<skill-name> "Test"` to verify loading
 
 ## Code of Conduct

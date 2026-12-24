@@ -1,44 +1,28 @@
-## Game controller that manages scene state and global game logic.
-## Demonstrates: State machine pattern, event bus, and scene management.
+## Pauses and resumes the game.
+## Demonstrates: enum-based state, and a node that keeps running while the tree is paused.
+extends Node2D
 
-extends Node
+signal state_changed(state: State)
 
-signal game_started
-signal game_paused
-signal game_resumed
+enum State { PLAYING, PAUSED }
 
-const STATES := ["menu", "playing", "paused"] as Array[String]
-var _current_state: String = "menu"
+var state := State.PLAYING:
+	set(value):
+		if value == state:
+			return
+		state = value
+		get_tree().paused = state == State.PAUSED
+		state_changed.emit(state)
 
 
 func _ready() -> void:
-	# Wait for input to start game
-	await get_tree().create_timer(0.5).timeout
-	_set_state("playing")
+	# Children inherit the process mode, so set them back to pausable.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for child in get_children():
+		child.process_mode = Node.PROCESS_MODE_PAUSABLE
+	state_changed.connect($HUD.show_state)
 
 
-func _input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_accept"):
-		if _current_state == "menu":
-			_set_state("playing")
-		elif _current_state == "playing":
-			_set_state("paused")
-		elif _current_state == "paused":
-			_set_state("playing")
-
-
-func _set_state(new_state: String) -> void:
-	if not new_state in STATES:
-		push_error("Invalid game state: " + new_state)
-		return
-
-	_current_state = new_state
-	match new_state:
-		"playing":
-			game_started.emit()
-			get_tree().paused = false
-		"paused":
-			game_paused.emit()
-			get_tree().paused = true
-		"menu":
-			get_tree().paused = false
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		state = State.PAUSED if state == State.PLAYING else State.PLAYING

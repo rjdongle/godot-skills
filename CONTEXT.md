@@ -2,7 +2,7 @@
 
 ## What is this?
 
-`@vl4dt/godot-skills` is a distributable, open-source skill package for AI coding agents. It provides domain knowledge, best practices, and patterns for **Godot 4.x game development** with full Godot 4.7 feature coverage. Compatible with pi-agent and 30+ other coding agents via the [Agent Skills Open Standard](https://agentskills.io).
+`@vl4dt/godot-skills` is a distributable, open-source skill package for AI coding agents. It provides domain knowledge, best practices, and patterns for **Godot 4.x game development** with full Godot 4.8 feature coverage. Compatible with pi-agent and 30+ other coding agents via the [Agent Skills Open Standard](https://agentskills.io).
 
 ## Domain Language
 
@@ -13,7 +13,7 @@
 | **Agent Skills Open Standard** | The spec at agentskills.io governing SKILL.md format, progressive disclosure, and agent-specific extensions. |
 | **Agent-specific extension** | Files in `agents/` subdirectory (e.g., `claude-code.yaml`, `openai.yaml`) ignored by agents that don't recognize them. |
 | **MCP Bridge** | Optional Node.js MCP server connecting AI agents to a running Godot editor via WebSocket JSON-RPC 2.0. |
-| **Godot 4.7 features** | HDR output, Steam Frame, AreaLight3D, VirtualJoystick, `tween_await()`, collapsible tracks, PopupMenu search, control offset transforms, Perfetto tracing, nearest-neighbor scaling, DrawableTexture2D. |
+| **Godot 4.8 features** | Theme sounds, `resize_font_to_fit`, AnimationTree observers, `intersect_ray_into()`, texture streaming, gamepad touchpads, `FuzzySearch`, .NET 10. Full list in `skills/godot-48-migration`. |
 
 ## Current State
 
@@ -38,32 +38,21 @@ godot-skills/
 ├── .gitignore                # Godot-aware ignores
 ├── docs/
 │   ├── architecture.md       # 6 ADRs (distribution, disclosure, version, MCP, cross-platform, naming)
-│   ├── migration-4.7.md      # Godot 4.7 migration checklist
+│   ├── migration-4.7.md      # Points to the migration skills
 │   ├── contributing.md       # Contributor guide + quality checklist
 │   └── cross-agent-testing.md
-├── skills/                   # 12 skills total
-│   ├── godot-project-setup/
-│   ├── godot-brainstorming/
-│   ├── godot-gdscript-patterns/
-│   ├── godot-csharp-patterns/
-│   ├── godot-code-review/
-│   ├── godot-debugging/
-│   ├── godot-47-migration/
-│   ├── godot-physics/
-│   ├── godot-animation/
-│   ├── godot-inverse-kinematics/
-│   ├── godot-ui/
-│   ├── godot-performance/
-│   └── godot-networking/
+├── skills/                   # 24 skills, see README.md
 ├── scripts/
 │   ├── new-godot-project.sh  # POSIX project scaffolding
-│   ├── validate-gdscript.gd  # Headless GDScript syntax validator
+│   ├── validate-gdscript.gd  # Compiles all scripts of a Godot project
+│   ├── check-godot.sh        # Compiles all samples and runs the examples in Godot 4.8
+│   ├── check-csharp.sh       # Compiles the C# samples
 │   └── validate-skills.sh    # Agent Skills Open Standard validation
 ├── mcp-bridge/               # Phase 2 MCP server (built, TypeScript → dist/)
 │   ├── README.md / protocol.md / tools.md
 │   ├── godot-mcp-server/     # Node.js MCP server (25 tools)
 │   └── pi-mcp-config/        # Agent-specific MCP config templates
-└── examples/                 # 3 placeholder projects (READMEs only)
+└── examples/                 # 3 small playable projects
     ├── minimal-rpg/
     ├── platformer-2d/
     └── multiplayer-lobby/
@@ -80,7 +69,7 @@ godot-skills/
 1. **SKILL.md ≤ 500 lines** — progressive disclosure requirement
 2. **No agent-specific content in SKILL.md** — extensions go in `agents/` subdir
 3. **Each skill needs** `claude-code.yaml` + `openai.yaml` with safety notices
-4. **Godot 4.7 primary, 4.0+ compatible** — version-specific features clearly marked
+4. **Godot 4.8 primary, 4.0+ compatible** — version-specific features clearly marked
 5. **Cross-platform scripts** — POSIX shell + `.ps1` variants for Windows
 6. **GDScript paths always forward slashes** — Godot's cross-platform convention
 
@@ -88,8 +77,8 @@ godot-skills/
 
 - **Package**: npm (`@vl4dt/godot-skills`), MIT license
 - **MCP Server**: Node.js + TypeScript, WebSocket JSON-RPC 2.0, stdio transport
-- **Target Godot**: 4.7 (primary), 4.0+ (compatible)
-- **Languages in skills**: GDScript, C# (Mono)
+- **Target Godot**: 4.8 (primary), 4.0+ (compatible)
+- **Languages in skills**: GDScript, C# (.NET 10 since Godot 4.8)
 - **Distribution**: npm registry, GitHub, pi.dev gallery
 
 ## Dependencies

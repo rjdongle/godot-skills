@@ -1,6 +1,6 @@
 ---
 name: godot-csharp-patterns
-description: "C# Mono patterns for Godot 4.x: Export attributes, signal handling, performance optimization, GDExtension interop, and best practices for first-class C# support. Use when writing C# code in Godot."
+description: "C# patterns for Godot 4.x: .NET 10 setup for 4.8, exports, signals and events, async, generated bindings, performance and interop with GDScript and GDExtension. Use when writing or upgrading C# code in Godot."
 license: MIT
 compatibility:
   - godot-4.0
@@ -11,115 +11,129 @@ compatibility:
   - godot-4.5
   - godot-4.6
   - godot-4.7
+  - godot-4.8
 metadata:
   author: vl4dt
   version: 0.1.0
   tags:
     - godot
     - csharp
-    - mono
+    - dotnet
     - performance
   created: 2026-06-20
 ---
 
 # C# Patterns for Godot 4.x
 
-Best practices for Godot's first-class C# (Mono) support.
+Best practices for Godot's C# support. It needs the .NET edition of the editor and the .NET SDK.
+
+| Godot | .NET SDK | C# | IDE on Windows |
+|-------|----------|----|----------------|
+| 4.8 | **10** | 14 | Visual Studio 2026, Rider, VS Code |
+| 4.4 to 4.7 | 8 | 12 | Visual Studio 2022, Rider, VS Code |
+
+C# projects export to Windows, Linux and macOS, and to Android and iOS with experimental support. **Not to the web.**
+
+The project file for 4.8:
+
+```xml
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>
+```
+
+Build without the editor: `dotnet build`, or `godot --headless --path . --build-solutions --quit`.
+
+## Rules Godot Depends On
+
+- Every class that extends a Godot type is `partial`: source generators add the other half.
+- The class name equals the file name, or Godot does not find the script.
+- Structs such as `Position` are copied. `Position.X = 5` does not compile; write `Position = Position with { X = 5 }`.
+- API names are `PascalCase`: `move_and_slide()` is `MoveAndSlide()`.
 
 ## Export Attributes
-
-### Inspector Properties
 
 ```csharp
 using Godot;
 
 public partial class Player : CharacterBody2D
 {
-    // Basic export
+    public enum MovementMode { Walk, Run, Sprint }
+
     [Export] public float Speed { get; set; } = 200f;
 
-    // With range
     [Export(PropertyHint.Range, "0,100,0.5")]
-    public float JumpForce { get; set; } = 400f;
+    public float JumpForce { get; set; } = 40f;
 
-    // File path
-    [Export(FileFilter = "*.png,*.svg")]
+    [Export(PropertyHint.File, "*.png,*.svg")]
     public string IconPath { get; set; } = "";
 
-    // Resource export
-    [Export] public PackedScene BulletScene { get; set; }
-
-    // Enum with hint
+    [Export] public PackedScene? BulletScene { get; set; }
     [Export] public MovementMode MoveMode { get; set; }
 
-    public enum MovementMode
-    {
-        Walk,
-        Run,
-        Sprint
-    }
+    [ExportGroup("Combat")]
+    [Export] public int AttackDamage { get; set; } = 10;
+    [Export] public float AttackCooldown { get; set; } = 0.5f;
+
+    // Nodes can be exported directly. Assign them in the inspector
+    [ExportGroup("Nodes")]
+    [Export] public Sprite2D? Sprite { get; set; }
 }
 ```
 
-### Export Categories
+New exports appear in the inspector only after a build.
+
+### Global Classes
 
 ```csharp
-[ExportGroup("Combat")]
-[Export] public int AttackDamage { get; set; } = 10;
-[Export] public float AttackCooldown { get; set; } = 0.5f;
+using Godot;
 
-[ExportGroup("Movement")]
-[Export] public float MoveSpeed { get; set; } = 200f;
-[Export] public float JumpForce { get; set; } = 400f;
-```
-
-## Signal Handling
-
-### C# Event Syntax vs Godot Signals
-
-```csharp
-// Godot signal declaration in GDScript (autoload)
-// class_name EventBus extends Node
-// signal player_died(Vector2 position)
-
-// C# subscriber
-public override void _Ready()
+// Shows up in the Create Node and Create Resource dialogs. One class per file
+[GlobalClass]
+public partial class PlayerData : Resource
 {
-    // Method reference (recommended — auto-disconnect on free)
-    EventBus.PlayerDied += OnPlayerDied;
-
-    // Lambda (requires manual disconnect)
-    EventBus.PlayerDied += (pos) => GD.Print($"Died at {pos}");
-}
-
-public override void _ExitTree()
-{
-    // Clean up lambda subscriptions
-    EventBus.PlayerDied -= OnPlayerDied;
-}
-
-private void OnPlayerDied(Vector2 position)
-{
-    GD.Print($"Player died at {position}");
+    [Export] public string DisplayName { get; set; } = "";
+    [Export] public int Level { get; set; } = 1;
 }
 ```
 
-### Using Godot.Signal for C#-Side Signals
+### Hiding Members from Godot (4.8)
+
+Godot generates bindings for the members of your scripts. `[IgnoreMember]` leaves one out, for helpers that only C# uses:
 
 ```csharp
+using Godot;
+
+public partial class Scoreboard : Node
+{
+    [IgnoreMember] public int InternalCounter { get; set; }
+}
+```
+
+## Signals
+
+### Declaring and Emitting
+
+```csharp
+using Godot;
+
 public partial class Enemy : CharacterBody2D
 {
     [Signal] public delegate void HealthChangedEventHandler(int newHealth);
     [Signal] public delegate void DefeatedEventHandler();
 
-    private int health = 100;
+    private int _health = 100;
 
     public void TakeDamage(int amount)
     {
-        health -= amount;
-        EmitSignal(SignalName.HealthChanged, health);
+        _health -= amount;
+        EmitSignal(SignalName.HealthChanged, _health);
 
-        if (health <= 0)
+        if (_health <= 0)
         {
             EmitSignal(SignalName.Defeated);
             QueueFree();
@@ -128,109 +142,178 @@ public partial class Enemy : CharacterBody2D
 }
 ```
 
-## Performance Considerations
-
-### Avoiding GC Pressure
+### Subscribing
 
 ```csharp
-// Bad: Creates garbage every frame
-public override void _Process(double delta)
-{
-    var text = $"Score: {score}";  // String allocation
-    label.Text = text;
-}
+using Godot;
 
-// Good: Reuse objects, avoid allocations
-private readonly StringBuilder _sb = new();
-
-public override void _Process(double delta)
+public partial class HealthLabel : Label
 {
-    _sb.Clear();
-    _sb.Append("Score: ");
-    _sb.Append(score);
-    label.Text = _sb.ToString();
+    [Export] public Enemy? Target { get; set; }
+
+    public override void _Ready()
+    {
+        if (Target != null)
+            Target.HealthChanged += OnHealthChanged;
+    }
+
+    // Godot disconnects its own signals when the receiver is freed, but not custom C# signals
+    // and not lambdas that capture variables. Without this: ObjectDisposedException
+    public override void _ExitTree()
+    {
+        if (IsInstanceValid(Target))
+            Target!.HealthChanged -= OnHealthChanged;
+    }
+
+    private void OnHealthChanged(int newHealth) => Text = $"{newHealth} HP";
 }
 ```
 
-### Structs vs Classes
+### Awaiting
 
 ```csharp
-// Use structs for small, short-lived data
-public struct Vector2Int
-{
-    public int X { get; }
-    public int Y { get; }
-    public Vector2Int(int x, int y) => (X, Y) = (x, y);
-}
+using Godot;
+using System.Threading.Tasks;
 
-// Use classes for objects with identity/lifetime
-public class PlayerData : Resource
+public partial class Door : Node2D
 {
-    public string Name { get; set; }
-    public int Level { get; set; }
+    public async Task Open()
+    {
+        Tween tween = CreateTween();
+        tween.TweenProperty(this, "position:y", -100.0f, 0.5);
+        await ToSignal(tween, Tween.SignalName.Finished);
+
+        await ToSignal(GetTree().CreateTimer(1.0), SceneTreeTimer.SignalName.Timeout);
+        if (!IsInstanceValid(this)) return; // The scene may have changed meanwhile
+        GD.Print("Open");
+    }
 }
 ```
 
-### Instance Pooling
+## Performance
+
+Calls between C# and the engine cost more than calls inside C#. Garbage causes hitches. Hence:
 
 ```csharp
+using Godot;
+
+public partial class ScoreLabel : Label
+{
+    // Every string passed as StringName or NodePath allocates. Keep them
+    private static readonly StringName Jump = "jump";
+
+    private int _score = -1;
+
+    // Update the text when the value changes, not every frame
+    public void SetScore(int score)
+    {
+        if (score == _score) return;
+        _score = score;
+        Text = $"Score: {score}";
+    }
+
+    public override void _Process(double delta)
+    {
+        if (Input.IsActionJustPressed(Jump))
+            GD.Print("Jump");
+    }
+}
+```
+
+- Read `Position` once into a local variable instead of several times
+- Use `List<T>` and `Dictionary<K, V>` inside C#. `Godot.Collections` only where the engine or GDScript needs it
+- No LINQ in `_Process()`
+- Prefer structs for small, short-lived data. Godot has `Vector2I` already
+
+### Raycasts Without Garbage (4.8)
+
+`IntersectRay()` returns a new dictionary each time. `IntersectRayInto()` fills an object that you keep:
+
+```csharp
+using Godot;
+
+public partial class GroundProbe : Node3D
+{
+    private readonly PhysicsRayQueryParameters3D _query = new();
+    private readonly PhysicsIntersectRayResult3D _hit = new();
+
+    public override void _PhysicsProcess(double delta)
+    {
+        _query.From = GlobalPosition;
+        _query.To = GlobalPosition + Vector3.Down * 2f;
+        if (GetWorld3D().DirectSpaceState.IntersectRayInto(_query, _hit))
+            GD.Print(_hit.Position);
+    }
+}
+```
+
+### Object Pool
+
+```csharp
+using Godot;
+using System.Collections.Generic;
+
 public partial class BulletPool : Node
 {
-    private readonly Queue<Bullet> _pool = new();
-    private readonly PackedScene _bulletScene;
+    [Export] public PackedScene BulletScene { get; set; } = null!;
+    private readonly Stack<Node2D> _free = new();
 
-    public BulletPool(PackedScene bulletScene) => _bulletScene = bulletScene;
-
-    public Bullet Get()
+    public Node2D Take()
     {
-        if (_pool.TryDequeue(out var bullet))
+        if (!_free.TryPop(out Node2D? bullet))
         {
-            bullet.Visible = true;
-            return bullet;
+            bullet = BulletScene.Instantiate<Node2D>();
+            AddChild(bullet);
         }
-        return _bulletScene.Instantiate<Bullet>();
+        bullet.Visible = true;
+        bullet.ProcessMode = ProcessModeEnum.Inherit;
+        return bullet;
     }
 
-    public void Return(Bullet bullet)
+    // Do not free it: the pool gives it out again
+    public void Return(Node2D bullet)
     {
         bullet.Visible = false;
-        bullet.QueueFree();
-        _pool.Enqueue(bullet);
+        bullet.SetDeferred(Node.PropertyName.ProcessMode, (int)ProcessModeEnum.Disabled);
+        _free.Push(bullet);
     }
 }
 ```
 
-## GDExtension Interop
-
-### Calling GDScript from C#
+## Working with GDScript
 
 ```csharp
-// GDScript (autoload "GameData")
-// class_name GameData extends Node
-// var high_score: int = 0
+using Godot;
 
-// C# access
-var gameData = Engine.GetSingleton("GameData") as GodotObject;
-var highScore = gameData.Get("high_score");
+public partial class Bridge : Node
+{
+    public override void _Ready()
+    {
+        // An autoload is a node under the root. Engine.GetSingleton() does not find it
+        Node gameData = GetNode("/root/GameData");
+        int highScore = gameData.Get("high_score").AsInt32();
+        gameData.Call("add_score", 10);
+        gameData.Connect("score_changed", Callable.From((int score) => GD.Print(score)));
+        GD.Print(highScore);
+    }
+}
 ```
 
-### Exposing C# to GDScript via GDExtension
+GDScript uses a C# class by its C# names: `$Enemy.TakeDamage(5)`, `$Enemy.HealthChanged.connect(...)`. No `.gdextension` file is involved: GDExtension is for C++, Rust and other native code.
 
-Create a `.gdextension` file to expose C# classes to GDScript projects.
+## Upgrading to 4.8
 
-## Godot 4.7 C# Notes
-
-- C# fully supports new 4.7 features including VirtualJoystick and tween_await()
-- Use `await` with tweens for async animation sequences
-- Export attributes work the same — no changes in 4.7
+1. Install the .NET 10 SDK, and Visual Studio 2026 if you use Visual Studio
+2. Set `Godot.NET.Sdk/4.8.0` and `net10.0`
+3. Rebuild everything, native and NuGet add-ons included: some 4.8 changes break compiled assemblies, such as `AnimationNodeBlendSpace2D.Triangles` (removed) and `DisplayServer.OrientationChanged` (now an enum)
+4. In CI, install SDK 10
 
 ## MCP Bridge Tools (Optional — Live Editor Integration)
 
-When the MCP bridge is running (Phase 2), these tools can inspect and modify your project live:
+When the MCP bridge is running, these tools can help with C# work:
 
 - **`script_read`** — Read C# script files for review
 - **`script_edit`** — Update C# scripts directly
-- **`script_validate`** — Validate C# scripts for syntax errors
 - **`scene_tree`** — Inspect scene hierarchy to verify node composition
 - **`class_db_info`** — Query Godot class info for C# interop patterns
 
@@ -238,6 +321,7 @@ When the MCP bridge is running (Phase 2), these tools can inspect and modify you
 
 ## References
 
-- [C# API Reference](references/csharp-api.md)
-- [Performance Guide](references/performance.md)
-- [GDExtension Guide](references/gdextension.md)
+- [C# basics](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_basics.html)
+- [C# signals](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_signals.html)
+- [C# exported properties](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_exports.html)
+- [Differences to GDScript](https://docs.godotengine.org/en/stable/tutorials/scripting/c_sharp/c_sharp_differences.html)

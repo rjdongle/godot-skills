@@ -1,7 +1,7 @@
 # gdUnit4 Testing Deep Dive
 
 Standardize every Godot project on [gdUnit4](https://github.com/MikeSchulze/gdUnit4) — the
-actively maintained test framework with a headless CLI runner built for CI and agents.
+actively maintained test framework (7.0.0 runs on Godot 4.8) with a headless CLI runner built for CI and agents.
 
 ## Install
 
@@ -27,24 +27,29 @@ reports/           # generated HTML/XML — .gitignore this
 class_name TestScoreManager
 extends GdUnitTestSuite
 
-const ScoreManager := preload("res://scripts/core/score_manager.gd")
-
-var _sm
+var _sm: ScoreManager
 
 func before_test() -> void:
-	_sm = ScoreManager.new()          # auto-freed after each test
+	_sm = ScoreManager.new()          # RefCounted. Wrap nodes in auto_free()
 
 func test_add_score_increments() -> void:
 	_sm.add(10)
 	assert_int(_sm.score).is_equal(10)
 
-func test_score_never_negative() -> void:
-	_sm.add(-5)
-	assert_int(_sm.score).is_equal(0)
+# Runs once per row. The parameter must be named test_parameters
+@warning_ignore("unused_parameter")
+func test_add(a: int, b: int, expected: int, test_parameters := [
+	[1, 2, 3],
+	[5, -9, 0],
+]) -> void:
+	_sm.add(a)
+	_sm.add(b)
+	assert_int(_sm.score).is_equal(expected)
 
-func test_addition_is_parameterized(a: int, b: int, expected: int) -> void:
-	_sm.add(a + b)
-	assert_int(_sm.score).is_equal(expected)   # supply via test-suite args or use fuzzers
+func test_emits_changed() -> void:
+	monitor_signals(_sm)
+	_sm.add(1)
+	await assert_signal(_sm).is_emitted("changed", 1)
 ```
 
 Assertion helpers to know: `assert_int`, `assert_float`, `assert_str`, `assert_bool`,
@@ -57,12 +62,17 @@ Await signals/frames inside tests — essential for scene-dependent logic:
 
 ```gdscript
 func test_enemy_dies_after_hit() -> void:
-	var enemy := auto_free(load("res://scenes/entities/enemy.tscn").instantiate())
-	scene_runner().add_child(enemy)     # scene_runner() gives a managed tree context
-	await get_tree().process_frame
-
+	var runner := scene_runner("res://scenes/enemy.tscn")  # Loads it into the tree and frees it afterwards
+	var enemy: Enemy = runner.scene()
+	monitor_signals(enemy, false)  # Before the signal can fire. false: do not free it, the runner does
 	enemy.take_damage(enemy.hp)
 	await assert_signal(enemy).is_emitted("died")
+
+func test_node_without_scene() -> void:
+	var enemy: Enemy = auto_free(Enemy.new())
+	add_child(enemy)
+	await await_idle_frame()
+	assert_int(enemy.hp).is_equal(3)
 ```
 
 Keep rendering-dependent asserts out of headless runs: no pixel/screenshot checks in CI.
@@ -70,25 +80,28 @@ Keep rendering-dependent asserts out of headless runs: no pixel/screenshot check
 ## Running From CLI
 
 ```bash
-# everything under res://tests
-addons/gdUnit4/runtest.cmd -a res://tests --continue       # Windows
-./addons/gdUnit4/runtest.sh -a res://tests --continue      # Linux/macOS
+export GODOT_BIN=/full/path/to/godot
+godot --headless --path . --import        # Needed after adding a class_name, tests included
+
+# everything under res://tests. Windows: addons\gdUnit4\runtest.cmd
+./addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests -c
 
 # one suite only
-addons/gdUnit4/runtest.cmd -a tests/unit/test_score_manager.gd
+./addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests/unit/test_score_manager.gd
 
-# filter by name pattern; stop-on-first-failure for fast loops
-addons/gdUnit4/runtest.cmd -a res://tests --include test_score --no-failure
+# leave out a suite or a single test
+./addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests -i test_score_manager:test_add
 ```
 
-- Exit code 0 = all passed; non-zero = failures → CI/agent gate safe
-- Reports: `res://reports/` (HTML + XML/JUnit)
-- Runner is headless by default when no display is available
+- Without `-c`, the run stops at the first failure
+- Exit code 0 = passed, 100 = failures, 101 = warnings such as orphan nodes
+- Reports: `res://reports/` (HTML + JUnit XML). Change with `-rd`
+- Tests that simulate mouse or keyboard need a window: on Linux CI use `xvfb-run` without `--headless`
 
 ## Agent Workflow Integration
 
 1. Write the failing test FIRST when fixing a bug (reproduce via test, then fix)
-2. Run only the touched suite while iterating (`--include`), full suite before commit
+2. Run only the touched suite while iterating (`-a <suite>`), full suite before commit
 3. If a test is flaky (async timing), fix the race condition — never delete the assertion
 4. New feature ⇒ new suite; refactoring ⇒ tests unchanged, code changes
 
