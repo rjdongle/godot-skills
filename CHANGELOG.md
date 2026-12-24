@@ -9,13 +9,25 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for conventions.
 
 ### Added
 - `godot-inverse-kinematics` — IK for any rig in 3D and 2D, Godot 4.6+ (tested on 4.8): solver choice, foot placement, reaching and gripping, aiming, multi-legged creatures, tails and tentacles, and two-character contact with modules for sparring, partner dancing, carrying and wrestling, plus hair and clothing that stay clear of both characters. Includes reusable GDScript and a headless setup checker
-- `scripts/check-godot.sh` — Compiles every GDScript sample and script file and runs every example in Godot 4.8. Already known problems are listed in `scripts/godot-check/known-failures.txt`; anything new fails CI
+- `scripts/check-godot.sh` — Compiles every GDScript and shader sample and script file and runs every example in Godot 4.8. Already known problems are listed in `scripts/godot-check/known-failures.txt` (none left); anything new fails CI
+- `scripts/check-csharp.sh` — Compiles every C# sample against the Godot 4.8 packages
+- `godot-48-migration` — Upgrading to Godot 4.8: breaking changes, .NET 10, Android build layout, new features
 - `godot-headless-workflow` — Agent-first development loop: headless validation/import gates, gdUnit4 CLI testing, text-scene editing safety rules, CLI export pipeline with Android/iOS presets and signing env vars, store-submission checklist, and RevenueCat plugin integration playbook
 - `scripts/new-skill.sh` — Scaffold new skill directories from template
 - `docs/skill-template/` — Copy-paste skill template (SKILL.md, agents/, references/)
 - `docs/ecosystem.md` — Godot ecosystem integrations guide (20+ tools/plugins)
 - `docs/release-process.md` — Release checklist, npm publish steps, rollback procedure
 - `docs/changelog-guide.md` — Changelog format conventions and semver rules
+
+### Changed
+- All skills target Godot 4.8 and cover what it adds: theme sounds, text that fits, AnimationTree observers, physics queries without garbage, texture streaming, gamepad touchpads, fuzzy search, .NET 10 and more
+- `scripts/new-godot-project.sh` writes the settings of a new 4.8 project, a valid name and window size, and version control files that keep `project.godot` and imported assets
+- `scripts/validate-gdscript.gd` checks a whole project, knows autoloads and returns an exit code
+
+### Fixed
+- Invented or outdated API in most skills, such as `rset()`, wrong uses of `tween_await()`, `VirtualJoystick` as a gamepad, and Steam Frame as a networking feature
+- All three example projects: invalid input maps and shapes, wrong node types, unconnected signals, RPCs that never ran. They now start and can be played
+- `verify.sh` no longer fails on a fresh clone
 
 ## [1.0.0] — 2026-06-20
 

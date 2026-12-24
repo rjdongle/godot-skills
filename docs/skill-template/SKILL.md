@@ -28,9 +28,9 @@ license: MIT
 {{PATTERN_2_CODE}}
 ```
 
-## Godot 4.7+ Notes
+## Version Notes
 
-{{GODOT_47_FEATURES_OR_NA}}
+{{WHAT_CHANGED_IN_WHICH_GODOT_VERSION}}
 
 ## Common Pitfalls
 

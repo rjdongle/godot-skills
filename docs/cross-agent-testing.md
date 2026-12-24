@@ -108,7 +108,8 @@ These agents use `.cursorrules` or `.windsurfrules`. Test by:
 | godot-csharp-patterns | "C# Godot", "Mono patterns", "Export attributes" |
 | godot-code-review | "review Godot code", "performance checklist", "memory leak" |
 | godot-debugging | "debug Godot", "profiler", "Godot error" |
-| godot-4.7-migration | "upgrade to Godot 4.7", "Godot migration", "new Godot features" |
+| godot-47-migration | "upgrade to Godot 4.7", "Godot migration" |
+| godot-48-migration | "upgrade to Godot 4.8", "Godot to .NET 10", "new Godot features" |
 
 ## Automated Validation Script
 
