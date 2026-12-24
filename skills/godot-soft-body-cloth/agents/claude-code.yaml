@@ -1,0 +1,16 @@
+# Claude Code extension for godot-soft-body-cloth
+# Safely ignored by other agents per Agent Skills Open Standard
+
+when_to_use:
+  - "Godot cloth simulation"
+  - "Godot skirt, cape or coat physics"
+  - "Godot soft body character or jiggle"
+  - "PPFCloth3D or PPFSoftBody3D"
+  - "PPF Cloth plugin"
+  - "clothes clipping, tangling or stretching in Godot"
+  - "two soft or clothed characters touching in Godot"
+
+tool_permissions:
+  - read
+  - write
+  - bash
