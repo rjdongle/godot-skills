@@ -14,5 +14,3 @@ godot-performance create_instance
 godot-physics Enemy take_damage
 godot-save-systems _build_save_data _dict_to_save_data
 godot-state-management _handle_attacking _handle_falling _handle_idle _handle_jumping _handle_running _switch_sub_state
-# PPFCloth3D and PPFSoftBody3D come from the PPF Cloth plugin
-godot-soft-body-cloth PPFCloth3D PPFSoftBody3D get_stats
