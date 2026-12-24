@@ -9,6 +9,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for conventions.
 
 ### Added
 - `godot-inverse-kinematics` — IK for any rig in 3D and 2D, Godot 4.6+ (tested on 4.8): solver choice, foot placement, reaching and gripping, aiming, multi-legged creatures, tails and tentacles, and two-character contact with modules for sparring, partner dancing, carrying and wrestling, plus hair and clothing that stay clear of both characters. Includes reusable GDScript and a headless setup checker
+- `godot-soft-body-cloth` — Live cloth and soft skin with the PPF Cloth plugin 0.1.x: dressing a character, holding garments, two characters that touch, measuring and limits. Includes a GDScript helper that wires up a pair
 - `scripts/check-godot.sh` — Compiles every GDScript sample and script file and runs every example in Godot 4.8. Already known problems are listed in `scripts/godot-check/known-failures.txt`; anything new fails CI
 - `godot-headless-workflow` — Agent-first development loop: headless validation/import gates, gdUnit4 CLI testing, text-scene editing safety rules, CLI export pipeline with Android/iOS presets and signing env vars, store-submission checklist, and RevenueCat plugin integration playbook
 - `scripts/new-skill.sh` — Scaffold new skill directories from template

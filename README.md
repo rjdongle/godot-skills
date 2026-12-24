@@ -37,6 +37,7 @@ pi install ./path/to/godot-skills -l
 | **godot-physics** | Physics systems: collision layers/masks, rigid body dynamics, character controllers (CharacterBody2D/3D), area triggers, physics interpolation |
 | **godot-animation** | Animation systems: AnimationPlayer vs AnimationTree, state machines, blend spaces (1D/2D/directional), root motion, tween_await() |
 | **godot-inverse-kinematics** | IK for any rig in 3D and 2D, Godot 4.6+ (tested on 4.8): solver choice, foot placement, reaching, aiming, legged creatures, tails, two-character contact (hug, sparring, dancing, carrying, wrestling), hair and clothing that stay clear, silent-failure checks |
+| **godot-soft-body-cloth** | Live cloth and soft skin on characters with the PPF Cloth plugin (tested on 4.8): dressing a character, holding garments, two characters that touch, tuning, cost and limits |
 | **godot-ui** | UI systems: Control hierarchy, containers and layout modes, themes, RichTextLabel, PopupMenu search, control offset transforms (4.7) |
 | **godot-performance** | Performance optimization: profiling workflow, memory management, instancing/LOD, draw calls, mobile optimization, Perfetto tracing |
 | **godot-networking** | Networking and multiplayer: RPC system, authority models, replication patterns (rpc/rset/rset_group), lag compensation, Steam Frame |
@@ -208,6 +209,10 @@ godot-skills/
 │   │   ├── SKILL.md
 │   │   ├── assets/
 │   │   ├── scripts/
+│   │   └── references/
+│   ├── godot-soft-body-cloth/
+│   │   ├── SKILL.md
+│   │   ├── assets/
 │   │   └── references/
 │   ├── godot-ui/
 │   │   ├── SKILL.md

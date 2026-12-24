@@ -52,6 +52,7 @@ godot-skills/
 │   ├── godot-physics/
 │   ├── godot-animation/
 │   ├── godot-inverse-kinematics/
+│   ├── godot-soft-body-cloth/
 │   ├── godot-ui/
 │   ├── godot-performance/
 │   └── godot-networking/
