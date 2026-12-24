@@ -12,6 +12,7 @@ when_to_use:
   - "two characters touching in Godot"
   - "Godot sparring, blocking or grabbing between characters"
   - "Godot partner dancing, carrying or wrestling"
+  - "hair or skirt clipping through characters in Godot"
   - "Godot IK not working"
 
 tool_permissions:

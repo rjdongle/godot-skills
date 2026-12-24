@@ -50,5 +50,5 @@ On `end()`, the carried character returns to where it stood relative to the carr
 - **Limp or awake.** For someone unconscious, drop the hands that hold on: set `amount = 0.0` on their parts, add a head roll with `add_posture()`, and use a limp clip.
 - **Collision.** Give the carrier a wider shape while carrying, or doors will clip the carried character.
 - **Thick clothes or a big size difference** leave some overlap between arms and thighs. Set `squeeze` below zero (before `setup()`) to add room.
-- **Skirts, coats and long hair** are not limbs or torso to the fitting. Give them cloth, spring bones or their own skinning, or raised thighs and arms will pass through.
+- **Skirts, coats and long hair** are not limbs or torso to the fitting. Add [hair-and-clothing.md](hair-and-clothing.md), or raised thighs and arms will pass through.
 - **Setup takes 0.1 to 0.4 s** because it reads the meshes. Do it before the scene needs it.
