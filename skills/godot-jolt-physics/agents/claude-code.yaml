@@ -1,0 +1,16 @@
+# Claude Code extension for godot-jolt-physics
+# Safely ignored by other agents per Agent Skills Open Standard
+
+when_to_use:
+  - "Jolt Physics in Godot"
+  - "Godot soft body or SoftBody3D"
+  - "Godot cloth, cape, cushion or jelly physics"
+  - "soft bodies passing through each other in Godot"
+  - "object falls through a SoftBody3D"
+  - "IK hand pressing or gripping a soft object in Godot"
+  - "Jolt project settings or joint limits in Godot"
+
+tool_permissions:
+  - read
+  - write
+  - bash

@@ -371,4 +371,5 @@ When the MCP bridge is running, these tools help with physics work:
 - [Physics introduction](https://docs.godotengine.org/en/stable/tutorials/physics/physics_introduction.html)
 - [Using CharacterBody2D/3D](https://docs.godotengine.org/en/stable/tutorials/physics/using_character_body_2d.html)
 - [Physics interpolation](https://docs.godotengine.org/en/stable/tutorials/physics/interpolation/index.html)
+- Soft bodies, cloth and Jolt settings: the skill `godot-jolt-physics`
 - [Using Jolt Physics](https://docs.godotengine.org/en/stable/tutorials/physics/using_jolt_physics.html)

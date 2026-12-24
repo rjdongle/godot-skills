@@ -39,6 +39,7 @@ pi install ./path/to/godot-skills -l
 | **godot-48-migration** | Upgrading to 4.8: breaking changes, .NET 10, the Android build layout, new features |
 | **godot-physics** | Collision layers/masks, rigid bodies, character controllers, areas, interpolation, queries without garbage (4.8) |
 | **godot-animation** | AnimationPlayer and AnimationTree, state machines, blend spaces, observers (4.8), root motion, tweens |
+| **godot-jolt-physics** | Jolt in Godot 4.6+ (tested on 4.8), focused on soft bodies: cushions and cloth, reliable collisions, soft against soft, IK hands that press, grip and lift, settings and joints, silent-failure checks |
 | **godot-inverse-kinematics** | IK for any rig in 3D and 2D, Godot 4.6+ (tested on 4.8): solver choice, foot placement, reaching, aiming, legged creatures, tails, two-character contact (hug, sparring, dancing, carrying, wrestling), hair and clothing that stay clear, silent-failure checks |
 | **godot-input** | Input map, polling and events, gamepads with touchpad and gyro, remapping, touch and VirtualJoystick |
 | **godot-ui** | Containers, themes and theme sounds (4.8), focus and gamepad navigation, text that fits, drag and drop, accessibility |

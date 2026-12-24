@@ -10,6 +10,8 @@ godot-headless-workflow GdUnitTestSuite assert_int assert_signal auto_free scene
 godot-input interact_with_target toggle_pause
 # Steam and SteamMultiplayerPeer come from GodotSteam
 godot-networking Steam SteamMultiplayerPeer createLobby
+# IKLimb3D, from the skill godot-inverse-kinematics
+godot-jolt-physics arm_of
 godot-performance build_mesh see_player
 godot-physics Enemy take_damage
 godot-save-systems SaveManager

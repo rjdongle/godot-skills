@@ -9,6 +9,7 @@ See [docs/changelog-guide.md](docs/changelog-guide.md) for conventions.
 
 ### Added
 - `godot-inverse-kinematics` — IK for any rig in 3D and 2D, Godot 4.6+ (tested on 4.8): solver choice, foot placement, reaching and gripping, aiming, multi-legged creatures, tails and tentacles, and two-character contact with modules for sparring, partner dancing, carrying and wrestling, plus hair and clothing that stay clear of both characters. Includes reusable GDScript and a headless setup checker
+- `godot-jolt-physics` — Jolt in Godot 4.6+ (tested on 4.8), focused on soft bodies: what Jolt supports against what Godot exposes, measured collision limits, soft against soft, and IK hands that press, grip and lift soft bodies. Includes reusable GDScript and a headless setup checker
 - `scripts/check-godot.sh` — Compiles every GDScript and shader sample and script file and runs every example in Godot 4.8. Already known problems are listed in `scripts/godot-check/known-failures.txt` (none left); anything new fails CI
 - `scripts/check-csharp.sh` — Compiles every C# sample against the Godot 4.8 packages
 - `godot-48-migration` — Upgrading to Godot 4.8: breaking changes, .NET 10, Android build layout, new features
