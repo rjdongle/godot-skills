@@ -135,7 +135,7 @@ func fit_to_bodies(contact: CharacterContact3D, ride: CharacterContact3D.Part,
 
 `fit()` can only use the freedom you give it. Pass `slide` or `wrap` to `add_skin_touch()` and `slide` to `add_grip()`, so that a shorter arm may take a nearer spot. Set `part.pole` to state the elbow direction you prefer.
 
-Fitting sees torsos, heads, arms and legs. Hair, skirts and coats that move need their own collision. A large sway in the idle animations also adds to any overlap.
+Fitting sees torsos, heads, arms and legs. Hair, skirts and coats need [hair-and-clothing.md](hair-and-clothing.md). A large sway in the idle animations also adds to any overlap.
 
 ## Frame order
 

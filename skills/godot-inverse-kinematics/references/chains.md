@@ -64,7 +64,7 @@ Fade between a `SplineIK3D` for idle motion and a `FABRIK3D` for the grab by twe
 
 ## Tail that only swings
 
-Use `SpringBoneSimulator3D`. Put it below the IK nodes, so it reacts to their result.
+Use `SpringBoneSimulator3D`. Put it below the IK nodes, so it reacts to their result. If it must not pass through arms, legs or another character, see [hair-and-clothing.md](hair-and-clothing.md).
 
 ## Popping and twist
 

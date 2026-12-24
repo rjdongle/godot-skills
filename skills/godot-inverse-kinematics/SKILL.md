@@ -1,6 +1,6 @@
 ---
 name: godot-inverse-kinematics
-description: "Inverse kinematics in Godot 4.6+ (tested on 4.8) for any rig, in 3D and 2D: foot placement, reaching and gripping, aiming and look-at, multi-legged creatures, tails and tentacles, two characters touching (hug, sparring, dancing, carrying, wrestling). Use for TwoBoneIK3D, FABRIK3D, CCDIK3D, SplineIK3D, LookAtModifier3D, SkeletonModifier3D or SkeletonModification2D work, or when IK does nothing, twists, jitters or lags a frame."
+description: "Inverse kinematics in Godot 4.6+ (tested on 4.8) for any rig, in 3D and 2D: foot placement, reaching and gripping, aiming and look-at, multi-legged creatures, tails and tentacles, two characters touching (hug, sparring, dancing, carrying, wrestling), hair and skirts that must not clip. Use for TwoBoneIK3D, FABRIK3D, CCDIK3D, SplineIK3D, LookAtModifier3D, SkeletonModifier3D or SkeletonModification2D work, or when IK does nothing, twists, jitters or lags a frame."
 license: MIT
 compatibility:
   - godot-4.6
@@ -46,7 +46,7 @@ You move a **target** node. The solver bends the chain toward it every frame. Fo
 | Any length, slow and organic motion | `JacobianIK3D` |
 | Following a curve: tentacle, snake, rope | `SplineIK3D` |
 | One bone facing something: head, eye, turret | `LookAtModifier3D` (limits, easing) or `AimModifier3D` (simple) |
-| Just swinging behind the body: hair, passive tail | Not IK. Use `SpringBoneSimulator3D` |
+| Just swinging behind the body: hair, skirt, passive tail | Not IK. Use `SpringBoneSimulator3D`, or [references/hair-and-clothing.md](references/hair-and-clothing.md) when arms, legs or another character touch it |
 
 ## Pick the recipe
 
@@ -62,6 +62,7 @@ You move a **target** node. The solver bends the chain toward it every frame. Fo
 | Carrying or supporting someone: support walk, piggyback, both arms | [references/carrying-and-support.md](references/carrying-and-support.md) |
 | Wrestling: tie-up, body lock, takedown, pin | [references/wrestling.md](references/wrestling.md) |
 | A rig from Blender that IK cannot use | [references/rig-preparation.md](references/rig-preparation.md) |
+| Hair, skirts, coats and capes that must not pass through arms and legs | [references/hair-and-clothing.md](references/hair-and-clothing.md) |
 
 Ready-made GDScript is in [assets/](assets/). Copy only what the recipe names.
 
