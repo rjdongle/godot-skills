@@ -82,8 +82,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          checkout:
-            lfs: false
+          lfs: false
 
       - name: Check for CRLF in source files
         run: |
