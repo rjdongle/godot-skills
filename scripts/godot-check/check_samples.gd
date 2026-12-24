@@ -265,8 +265,9 @@ func _stub(source: String, name: String, is_type: bool) -> String:
 	var rules := {
 		"(?m)^extends %s\\b.*$": "extends Node",
 		"\\[%s\\]": "",
+		"Dictionary\\[[^\\]\\n]*\\b%s\\b[^\\]\\n]*\\]": "Dictionary",
 		"(->\\s*)%s\\b(\\.\\w+)*": "$1Variant",
-		"(:\\s*)%s\\b(\\.\\w+)*(?=\\s*(=|,|\\)|:|$|\\n))": "$1Variant",
+		"(:\\s*)%s\\b(\\.\\w+)*(?=\\s*(=|,|\\)|:|$|\\n|in\\b))": "$1Variant",
 		"\\s+as\\s+%s\\b": "",
 		"\\bis\\s+(not\\s+)?%s\\b": "!= null",
 	}

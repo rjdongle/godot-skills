@@ -4,7 +4,7 @@
 godot-brainstorming handle_paused handle_playing
 godot-code-review EventBus handle_event update_animation
 godot-dialog-systems _auto_advance
-godot-gdscript-patterns PlayerData
+godot-gdscript-patterns PlayerData EventBus do_something update_health_bar
 # gdUnit4, and the class under test
 godot-headless-workflow GdUnitTestSuite assert_int assert_signal auto_free scene_runner is_emitted is_equal add take_damage
 godot-input interact_with_target toggle_pause
