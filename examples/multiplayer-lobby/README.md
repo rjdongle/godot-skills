@@ -7,77 +7,51 @@ A multiplayer lobby demonstrating Godot 4.x networking patterns.
 | Skill | Pattern | File |
 |-------|---------|------|
 | [project-setup](../../skills/godot-project-setup/SKILL.md) | Project structure, network config | `project.godot` |
-| [networking](../../skills/godot-networking/SKILL.md) | ENetMultiplayerPeer, RPC system, authoritative server | `scripts/multiplayer_manager.gd` |
-| [ui](../../skills/godot-ui/SKILL.md) | PanelContainer, VBoxContainer, signal-driven UI | `scripts/lobby_ui.gd` |
-| [gdscript-patterns](../../skills/godot-gdscript-patterns/SKILL.md) | Typed signals, @rpc decorators, singleton pattern | All scripts |
+| [networking](../../skills/godot-networking/SKILL.md) | ENetMultiplayerPeer, RPCs, authoritative server | `scripts/lobby.gd` |
+| [ui](../../skills/godot-ui/SKILL.md) | Containers, signal-driven UI | `scripts/lobby_ui.gd` |
+| [gdscript-patterns](../../skills/godot-gdscript-patterns/SKILL.md) | Typed signals, typed dictionaries | All scripts |
 
 ## How to Run
 
-1. Open this folder in Godot 4.7+
-2. Press **F5** (Run) — click "Create Room" to host
-3. In a second instance (Scene → Run Scene), click "Join Room (local)"
-4. Both players click "Set Ready" to start the game
+1. Open this folder in Godot 4.8
+2. **Debug > Customize Run Instances**: turn on multiple instances and set 2
+3. Press **F5**. Click **Host** in one window and **Join** in the other
+4. When every player clicks **Ready**, the game starts
 
-> **Note:** This demo connects locally (`127.0.0.1`). For network play, change the IP in `lobby_ui.gd`.
+To play over a network, enter the address of the host. Port 7000 (UDP) must be open there.
 
 ## Project Structure
 
 ```
 multiplayer-lobby/
-├── project.godot              # Godot project config (network settings)
-├── .gdignore                  # Editor ignore patterns
+├── project.godot
 ├── scenes/
-│   └── main.tscn              # Main scene (manager, lobby UI panel)
+│   └── main.tscn        # Lobby logic and lobby screen
 └── scripts/
-    ├── multiplayer_manager.gd  # Server/client lifecycle, RPC methods, room management
-    └── lobby_ui.gd             # Lobby panel with player list and controls
+    ├── lobby.gd         # Connection, RPCs, player list. No UI
+    └── lobby_ui.gd      # Shows what the lobby reports
 ```
 
 ## Key Patterns
 
-### RPC Methods (networking)
+### Clients Ask, the Server Decides (networking)
+
 ```gdscript
-@rpc("any_peer", "reliable")
-func register_player(player_name: String) -> void:
-    var id := multiplayer.get_remote_sender_id()
-    _players[id] = {"name": player_name, "ready": false}
+@rpc("any_peer", "call_local", "reliable")
+func _request_ready(ready_now: bool) -> void:
+    if not multiplayer.is_server():
+        return
+    var id := multiplayer.get_remote_sender_id()  # Not a parameter: it could be faked
 ```
 
-### Server-Authoritative Start (networking)
-```gdscript
-func start_game() -> void:
-    if not _is_host:
-        return  # Only server can start
-    game_started.emit()
-```
+The server then sends the whole list with `_update_players.rpc(players)`, so late joiners need no special case.
 
-### ENet Peer Setup (networking)
-```gdscript
-var peer := ENetMultiplayerPeer.new()
-peer.create_server(SERVER_PORT, MAX_PLAYERS)  # Host
-# or
-peer.create_client(host_ip, SERVER_PORT)       # Client
-```
+### Connecting Takes Time (networking)
 
-### Signal-Driven UI (ui)
-```gdscript
-manager.player_joined.connect(_on_player_joined)
-manager.game_started.connect(_on_game_started)
-```
-
-## Networking Architecture
-
-This example uses Godot's built-in **high-level multiplayer API**:
-
-1. **Host** creates an `ENetMultiplayerPeer` server
-2. **Clients** connect to the host's IP/port
-3. **RPCs** synchronize state (player join/ready) across peers
-4. **Server authoritative** — only the host can start the game
+`create_client()` only starts the attempt. The first RPC goes out in `connected_to_server`; `connection_failed` and `server_disconnected` lead back to the start.
 
 ## Notes
 
 - Uses Godot's built-in ENet transport (no external dependencies)
-- Room ID generated with random alphanumeric string
-- Max 4 players configurable via `MAX_PLAYERS` constant
-- Ready-up system: all players must be ready before game starts
-- Steam Frame integration pattern documented in [networking skill](../../skills/godot-networking/SKILL.md)
+- Up to 4 players, see `MAX_PLAYERS`
+- For Steam lobbies, see the [networking skill](../../skills/godot-networking/SKILL.md)
