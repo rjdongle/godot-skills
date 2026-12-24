@@ -1,0 +1,17 @@
+# OpenAI / Codex CLI extension for godot-inverse-kinematics
+# Safely ignored by other agents per Agent Skills Open Standard
+
+policy:
+  safe: true
+  no_network: true
+
+when_to_use:
+  - "Godot inverse kinematics"
+  - "Godot foot placement or foot IK"
+  - "Godot character reaching, gripping or aiming"
+  - "procedural walking for spiders or other creatures in Godot"
+  - "tail, tentacle or chain IK in Godot"
+  - "TwoBoneIK3D, FABRIK3D, CCDIK3D or SplineIK3D"
+  - "Skeleton2D IK"
+  - "two characters touching in Godot"
+  - "Godot IK not working"
