@@ -5,7 +5,7 @@ Thank you for your interest in contributing! This document covers how to contrib
 ## Getting Started
 
 ### Prerequisites
-- Godot 4.7 editor (for testing skill content accuracy)
+- Godot 4.8 (for testing skill content accuracy). Run `bash scripts/check-godot.sh path/to/godot` after changing a GDScript sample, a script file or an example
 - Basic understanding of the [Agent Skills Open Standard](https://agentskills.io/specification)
 - Familiarity with pi-agent package conventions
 
