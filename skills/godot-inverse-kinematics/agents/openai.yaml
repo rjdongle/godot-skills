@@ -14,4 +14,6 @@ when_to_use:
   - "TwoBoneIK3D, FABRIK3D, CCDIK3D or SplineIK3D"
   - "Skeleton2D IK"
   - "two characters touching in Godot"
+  - "Godot sparring, blocking or grabbing between characters"
+  - "Godot partner dancing, carrying or wrestling"
   - "Godot IK not working"

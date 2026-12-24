@@ -1,6 +1,6 @@
 ---
 name: godot-inverse-kinematics
-description: "Inverse kinematics in Godot 4.6+ (tested on 4.8) for any rig, in 3D and 2D: foot placement, reaching and gripping, aiming and look-at, multi-legged creatures, tails and tentacles, characters touching. Use for TwoBoneIK3D, FABRIK3D, CCDIK3D, SplineIK3D, LookAtModifier3D, SkeletonModifier3D or SkeletonModification2D work, or when IK does nothing, twists, jitters or lags a frame."
+description: "Inverse kinematics in Godot 4.6+ (tested on 4.8) for any rig, in 3D and 2D: foot placement, reaching and gripping, aiming and look-at, multi-legged creatures, tails and tentacles, two characters touching (hug, sparring, dancing, carrying, wrestling). Use for TwoBoneIK3D, FABRIK3D, CCDIK3D, SplineIK3D, LookAtModifier3D, SkeletonModifier3D or SkeletonModification2D work, or when IK does nothing, twists, jitters or lags a frame."
 license: MIT
 compatibility:
   - godot-4.6
@@ -56,7 +56,11 @@ You move a **target** node. The solver bends the chain toward it every frame. Fo
 | Reaching, doors, two-handed weapons, aiming, look-at | [references/reaching-and-aiming.md](references/reaching-and-aiming.md) |
 | Tails, tentacles, spines, joint limits, solver settings | [references/chains.md](references/chains.md) |
 | Anything in 2D | [references/2d-ik.md](references/2d-ik.md) |
-| Handshake, high-five, hug, hand on shoulder | [references/character-contact.md](references/character-contact.md) |
+| Two characters touching: handshake, high-five, hug, or a contact of your own | [references/character-contact.md](references/character-contact.md) |
+| Sparring: forearm blocks, wrist grabs, counters | [references/sparring.md](references/sparring.md) |
+| Partner dancing: closed hold, underarm turn | [references/partner-dancing.md](references/partner-dancing.md) |
+| Carrying or supporting someone: support walk, piggyback, both arms | [references/carrying-and-support.md](references/carrying-and-support.md) |
+| Wrestling: tie-up, body lock, takedown, pin | [references/wrestling.md](references/wrestling.md) |
 | A rig from Blender that IK cannot use | [references/rig-preparation.md](references/rig-preparation.md) |
 
 Ready-made GDScript is in [assets/](assets/). Copy only what the recipe names.
