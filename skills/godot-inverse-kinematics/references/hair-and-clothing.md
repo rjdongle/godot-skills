@@ -71,6 +71,6 @@ Call `reset()` after a teleport or a cut.
 
 - An arm pressed against the head or neck covers the roots of the hair there. Those strands still clip.
 - Thighs raised high can still show slightly at the waist crease, where the panel starts inside the leg.
-- It moves bones, not cloth. For real cloth, such as a wide skirt, a gown or a cape, and for skin that gives way, use the PPF Cloth plugin: see the `godot-soft-body-cloth` skill.
+- It moves bones, not cloth. For a gown or a cloak on the floor, use `SoftBody3D` or a baked simulation.
 - Cost is a few milliseconds per character in the editor build, more with many chains. Turn `active` off, or skip `avoid()`, for characters far from the camera.
 - It does not handle hair or clothing touching the floor, walls or the partner's own hair.
